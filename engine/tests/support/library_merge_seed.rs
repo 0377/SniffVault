@@ -22,7 +22,7 @@ pub fn seed_duplicate_series(
         .upsert_item(&LibraryItem {
             id: source_item_id.clone(),
             kind: LibraryItemKind::Series,
-            title: title.into(),
+            title: format!("{title}（副本 2）"),
             season,
             poster_path: None,
             created_at_ms: 1,

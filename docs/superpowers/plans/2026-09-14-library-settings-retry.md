@@ -1,3 +1,5 @@
+> 0.2.1 修订见 [稳定性修复规格](../specs/2026-12-31-stability-design.md)。本文件中重试鉴权、同名剧集、共享文件删除与测试种子冲突的部分以修订为准。
+
 # Plan 9d 设置目录选择器与失败任务改 URL 重试 Implementation Plan
 
 > **修订**: 2026-09-14 review（checkpoint/.dl 清理、TV helper 分文案、W9d-4b/5、L9d-1 显式断言）

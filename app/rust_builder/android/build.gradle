@@ -50,6 +50,6 @@ android {
 
 apply from: "../cargokit/gradle/plugin.gradle"
 cargokit {
-    manifestDir = "../rust"
+    manifestDir = "../../../engine/ffi"
     libname = "video_sniffing_engine_ffi"
 }

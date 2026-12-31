@@ -119,6 +119,10 @@ const sniffScript = r'''
     } catch (e) {}
     return origSend.apply(this, arguments);
   };
+  // onPageFinished runs after the browser has parsed static media sources.
+  for (const media of document.querySelectorAll('video[src], video source[src]')) {
+    if (media.getAttribute('src').trim()) post(media.src, media.type);
+  }
   const proto = window.HTMLMediaElement && HTMLMediaElement.prototype;
   if (proto) {
     const desc = Object.getOwnPropertyDescriptor(proto, 'src');

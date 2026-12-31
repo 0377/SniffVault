@@ -12,7 +12,11 @@ String? mediaDirNameFromPickerResult(String? pickedPath) {
       ? p.Context(style: p.Style.windows)
       : p.Context(style: p.Style.posix);
   final name = context.basename(trimmed);
-  if (name.isEmpty || name == '.' || name == '..') {
+  if (name.trim().isEmpty ||
+      name.endsWith('.') ||
+      name.endsWith(' ') ||
+      name.contains('..') ||
+      name.contains(':')) {
     return null;
   }
   if (name.contains('/') || name.contains(r'\')) {

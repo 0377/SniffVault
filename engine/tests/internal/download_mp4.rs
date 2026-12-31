@@ -1,4 +1,4 @@
-mod support;
+use super::support;
 
 use support::fixture_server;
 use tempfile::tempdir;

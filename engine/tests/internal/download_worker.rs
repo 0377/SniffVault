@@ -1,4 +1,4 @@
-mod support;
+use super::support;
 
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::Duration;

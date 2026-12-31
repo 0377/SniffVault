@@ -15,13 +15,11 @@ fn now_ms() -> i64 {
 
 pub fn ensure_path_in_media_dir(media_dir: &Path, file_path: &str) -> Result<PathBuf, EngineError> {
     let path = PathBuf::from(file_path);
-    let media = media_dir
-        .canonicalize()
-        .unwrap_or_else(|_| media_dir.to_path_buf());
+    let media = media_dir.canonicalize()?;
     let canon = path
         .canonicalize()
         .map_err(|e| EngineError::InvalidArg(format!("file path not accessible: {e}")))?;
-    if !canon.starts_with(&media) {
+    if !canon.is_file() || !canon.starts_with(&media) {
         return Err(EngineError::InvalidArg(
             "file path must be under media_dir".into(),
         ));
@@ -73,6 +71,7 @@ pub(crate) fn register_completed_episode_with_poster(
     user_agent: Option<&str>,
 ) -> Result<(LibraryItem, LibraryEpisode), EngineError> {
     let canon = ensure_path_in_media_dir(media_dir, file_path)?;
+    let tx = library.begin_write()?;
     let existing = library.find_series_by_title_season(series_title, season)?;
     let item = if let Some(item) = existing {
         item
@@ -110,6 +109,7 @@ pub(crate) fn register_completed_episode_with_poster(
     let episode = library
         .get_episode_by_item_index(&item.id, episode_index)?
         .ok_or_else(|| EngineError::Message("episode missing after upsert".into()))?;
+    tx.commit()?;
     if let Some(url) = poster_url {
         maybe_attach_poster(library, media_dir, &item.id, url, user_agent);
     }
@@ -127,6 +127,7 @@ pub(crate) fn register_completed_single_with_poster(
     user_agent: Option<&str>,
 ) -> Result<(LibraryItem, LibraryEpisode), EngineError> {
     let canon = ensure_path_in_media_dir(media_dir, file_path)?;
+    let tx = library.begin_write()?;
     let item = LibraryItem {
         id: Uuid::new_v4().to_string(),
         kind: LibraryItemKind::Single,
@@ -147,46 +148,10 @@ pub(crate) fn register_completed_single_with_poster(
         source_url: source_url.map(|s| s.to_string()),
     };
     library.upsert_episode(&episode)?;
+    tx.commit()?;
     if let Some(url) = poster_url {
         maybe_attach_poster(library, media_dir, &item.id, url, user_agent);
     }
     let item = library.get_item(&item.id)?;
     Ok((item, episode))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn register_completed_episode(
-    library: &LibraryStore,
-    media_dir: &Path,
-    series_title: &str,
-    season: Option<u32>,
-    episode_index: u32,
-    episode_title: &str,
-    file_path: &str,
-    source_url: Option<&str>,
-) -> Result<(LibraryItem, LibraryEpisode), EngineError> {
-    register_completed_episode_with_poster(
-        library,
-        media_dir,
-        series_title,
-        season,
-        episode_index,
-        episode_title,
-        file_path,
-        source_url,
-        None,
-        None,
-    )
-}
-
-pub fn register_completed_single(
-    library: &LibraryStore,
-    media_dir: &Path,
-    title: &str,
-    file_path: &str,
-    source_url: Option<&str>,
-) -> Result<(LibraryItem, LibraryEpisode), EngineError> {
-    register_completed_single_with_poster(
-        library, media_dir, title, file_path, source_url, None, None,
-    )
 }

@@ -994,6 +994,11 @@ mod tests {
             resolved_media_url: None,
             poster_url: None,
         };
-        assert_eq!(output_filename(&task), "第1集_S1E3.mp4");
+        let name = output_filename(&task);
+        let mut other = task.clone();
+        other.id = "c2".into();
+        assert_ne!(name, output_filename(&other));
+        assert!(name.ends_with(".mp4"));
+        assert!(sanitize_filename(&format!("X{}", "中".repeat(50))).len() <= 120);
     }
 }

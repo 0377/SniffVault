@@ -1,5 +1,4 @@
-#[path = "support/library_dirty.rs"]
-mod library_dirty;
+use super::library_dirty;
 
 use library_dirty::inject_outside_file_path;
 use std::fs;

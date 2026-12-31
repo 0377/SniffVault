@@ -3,30 +3,48 @@ pub mod engine;
 pub mod error;
 pub mod ingest;
 pub mod lan;
-pub mod library;
+mod library;
 pub(crate) mod resolve;
 mod resolve_facade;
 pub(crate) mod settings;
 pub(crate) mod sniff;
-pub mod tasks;
+mod tasks;
 pub mod types;
 
+/// Public entry point for library and download changes.
+/// ```compile_fail
+/// use video_sniffing_engine::library::LibraryStore;
+/// ```
+/// ```compile_fail
+/// use video_sniffing_engine::tasks::TaskStore;
+/// ```
+/// ```compile_fail
+/// use video_sniffing_engine::test_api::TaskStore;
+/// ```
 pub use engine::Engine;
 pub use error::EngineError;
 pub use resolve_facade::{resolve_qualities_for_ffi, resolve_url_for_ffi};
 pub use types::*;
 
-#[doc(hidden)]
-pub mod test_api {
-    pub use crate::download::checkpoint::{Checkpoint, CheckpointBody};
-    pub use crate::download::ffmpeg::{
-        data_dir_ffmpeg_path, ffmpeg_binary_name, macos_bundle_ffmpeg_path_from_exe,
-        vendor_ffmpeg_path, BundledFfmpegLocator, FfmpegLocator,
+#[cfg(test)]
+extern crate self as video_sniffing_engine;
+#[cfg(test)]
+#[path = "../tests/internal/mod.rs"]
+mod internal;
+
+#[cfg(test)]
+mod test_api {
+    pub(crate) use crate::download::checkpoint::{Checkpoint, CheckpointBody};
+    #[cfg(target_os = "macos")]
+    pub(crate) use crate::download::ffmpeg::macos_bundle_ffmpeg_path_from_exe;
+    pub(crate) use crate::download::ffmpeg::{
+        data_dir_ffmpeg_path, ffmpeg_binary_name, vendor_ffmpeg_path, BundledFfmpegLocator,
+        FfmpegLocator,
     };
-    pub use crate::download::mp4::{download_mp4, Mp4Context};
-    pub use crate::download::worker::{run_worker, DownloadCommand, WorkerConfig};
-    pub use crate::library::LibraryStore;
-    pub use crate::tasks::TaskStore;
+    pub(crate) use crate::download::mp4::{download_mp4, Mp4Context};
+    pub(crate) use crate::download::worker::{run_worker, DownloadCommand, WorkerConfig};
+    pub(crate) use crate::library::LibraryStore;
+    pub(crate) use crate::tasks::TaskStore;
 
     pub async fn download_mp4_with_new_client(
         url: &str,

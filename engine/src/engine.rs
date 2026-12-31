@@ -51,7 +51,7 @@ impl Engine {
         let data_dir = absolute_data_dir(data_dir.as_ref())?;
         let settings_path = data_dir.join("settings.json");
         let settings = settings::load_or_default(&settings_path)?;
-        std::fs::create_dir_all(data_dir.join(&settings.media_dir))?;
+        settings::prepare_media_dir(&data_dir, &settings.media_dir)?;
         let library = LibraryStore::open(&data_dir.join("library.db"))?;
         let tasks = TaskStore::open(&data_dir.join("tasks.db"))?;
         Ok(Self {
@@ -84,7 +84,7 @@ impl Engine {
     }
 
     pub fn save_settings(&mut self, mut settings: EngineSettings) -> Result<(), EngineError> {
-        settings::validate_media_dir(&settings.media_dir)?;
+        settings::prepare_media_dir(&self.data_dir, &settings.media_dir)?;
         if settings.device_id.is_empty() {
             if !self.settings.device_id.is_empty() {
                 settings.device_id = self.settings.device_id.clone();
@@ -92,7 +92,6 @@ impl Engine {
                 settings::ensure_device_id(&mut settings);
             }
         }
-        std::fs::create_dir_all(self.data_dir.join(&settings.media_dir))?;
         settings::save(&self.settings_path, &settings)?;
         self.settings = settings;
         Ok(())
@@ -406,6 +405,7 @@ impl Engine {
     }
 
     pub fn retry_task(&mut self, task_id: &str, new_url: Option<&str>) -> Result<(), EngineError> {
+        let tx = self.tasks.begin_retry()?;
         let task = self.tasks.get(task_id)?;
         if task.status != TaskStatus::Failed {
             return Err(EngineError::InvalidArg(
@@ -418,29 +418,34 @@ impl Engine {
             ));
         }
 
-        match new_url {
-            None => {
-                self.tasks
-                    .set_task_status(task_id, TaskStatus::Queued, None)?;
+        let changed = new_url
+            .map(str::trim)
+            .filter(|value| *value != task.source_url);
+        if let Some(trimmed) = changed {
+            if trimmed.is_empty() {
+                return Err(EngineError::InvalidArg("new_url must not be empty".into()));
             }
-            Some(url) => {
-                let trimmed = url.trim();
-                if trimmed.is_empty() {
-                    return Err(EngineError::InvalidArg("new_url must not be empty".into()));
-                }
-                if trimmed == task.source_url {
-                    self.tasks
-                        .set_task_status(task_id, TaskStatus::Queued, None)?;
-                } else {
-                    self.tasks.requeue_failed_with_url(task_id, trimmed)?;
-                    crate::download::worker::cleanup_download_temp(&self.media_dir(), task_id);
-                }
-            }
+            let next = url::Url::parse(trimmed)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https"))
+                .ok_or_else(|| EngineError::InvalidArg("new_url must be http(s)".into()))?;
+            let same_origin = url::Url::parse(&task.source_url).is_ok_and(|old| {
+                matches!(old.scheme(), "http" | "https") && old.origin() == next.origin()
+            });
+            self.tasks
+                .requeue_failed_with_url(task_id, trimmed, same_origin)?;
+        } else {
+            self.tasks
+                .set_task_status(task_id, TaskStatus::Queued, None)?;
         }
-
         if let Some(parent_id) = &task.parent_id {
-            let _ = self.tasks.sync_parent_status(parent_id);
+            self.tasks.sync_parent_status(parent_id)?;
         }
+        if changed.is_some() {
+            // Clear the old partial data before the worker can observe Queued.
+            crate::download::worker::cleanup_download_temp(&self.media_dir(), task_id);
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -660,6 +665,16 @@ impl Engine {
 
         let title = validate_display_title(title)?;
         let item = self.library.get_item(item_id)?;
+        if item.kind == LibraryItemKind::Series
+            && self
+                .library
+                .find_series_by_title_season(&title, item.season)?
+                .is_some_and(|other| other.id != item.id)
+        {
+            return Err(EngineError::InvalidArg(
+                "series title already exists for season".into(),
+            ));
+        }
         let single_episode_id =
             if item.kind == LibraryItemKind::Single && self.library.count_episodes(item_id)? == 1 {
                 Some(self.library.list_episodes(item_id)?[0].id.clone())
@@ -731,15 +746,15 @@ impl Engine {
         let episodes = self.library.list_episodes(item_id)?;
         let episode_ids: Vec<String> = episodes.iter().map(|e| e.id.clone()).collect();
         self.finalize_lan_for_episodes(&episode_ids)?;
-        if delete_files {
-            let paths = crate::library::delete::collect_deletion_paths(
-                &self.library,
-                &item,
-                &self.media_dir(),
-            )?;
-            crate::library::delete::delete_files(&paths)?;
-        }
-        crate::library::delete::remove_item_record(&self.library, item_id)?;
+        let tx = self.library.begin_write()?;
+        let paths = if delete_files {
+            crate::library::delete::collect_deletion_paths(&self.library, &item, &self.media_dir())?
+        } else {
+            Vec::new()
+        };
+        self.library.remove_item_in_tx(&tx, item_id)?;
+        crate::library::delete::delete_unreferenced(&tx, &paths)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -756,12 +771,14 @@ impl Engine {
             return self.remove_library_item(&ep.item_id, delete_files);
         }
         self.finalize_lan_for_episodes(&[episode_id.to_string()])?;
+        let tx = self.library.begin_write()?;
+        self.library.remove_episode(episode_id)?;
         if delete_files {
             let path =
                 crate::library::delete::resolve_deletion_path(&self.media_dir(), &ep.file_path)?;
-            crate::library::delete::delete_files(&[path])?;
+            crate::library::delete::delete_unreferenced(&tx, &[path])?;
         }
-        self.library.remove_episode(episode_id)?;
+        tx.commit()?;
         Ok(())
     }
 

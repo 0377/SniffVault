@@ -1,4 +1,4 @@
-mod support;
+use super::support;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -99,7 +99,7 @@ fn resolved_media_url_skips_l2_fetch() {
                         let page_hits = page_hits_ref.clone();
                         async move {
                             page_hits.fetch_add(1, Ordering::SeqCst);
-                            include_str!("fixtures/html/empty_player.html")
+                            include_str!("../fixtures/html/empty_player.html")
                         }
                     }),
                 ),

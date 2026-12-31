@@ -21,7 +21,14 @@ fn part_path(temp_dir: &Path, output_mp4: &Path) -> PathBuf {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file.mp4".into());
-    temp_dir.join(format!("{}.part", name))
+    // The temp directory already isolates tasks. Keep pre-upgrade checkpoint paths.
+    let legacy = temp_dir
+        .file_name()
+        .and_then(|id| id.to_str())
+        .and_then(|id| name.strip_suffix(&format!("--{id}.mp4")))
+        .map(|stem| format!("{stem}.mp4"))
+        .unwrap_or(name);
+    temp_dir.join(format!("{legacy}.part"))
 }
 
 #[cfg_attr(not(test), allow(dead_code))]

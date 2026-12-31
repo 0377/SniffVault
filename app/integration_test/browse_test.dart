@@ -83,24 +83,34 @@ void main() {
   );
 
   testWidgets(
-    'optional cookie-backed parse does not block U6',
+    'U6w cookie-backed parse is required on Windows',
     (tester) async {
       if (_skipBrowse) {
         markTestSkipped('INTEGRATION_SKIP_BROWSE');
         return;
       }
 
-      final server = await _startBrowseFixtureServer();
+      var cookieReceived = false;
+      final server = await _startBrowseFixtureServer(
+        onAuthenticatedPage: () => cookieReceived = true,
+      );
       addTearDown(() => server.close(force: true));
       final setCookieUrl = 'http://127.0.0.1:${server.port}/set-cookie';
       final needCookieUrl = 'http://127.0.0.1:${server.port}/need-cookie';
 
       await _launchApp(tester, testLabel: 'cookie-browse');
       await _openBrowseAndLoad(tester, setCookieUrl);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(seconds: 1)),
-      );
-      await _openBrowseAndLoad(tester, needCookieUrl);
+      final loaded = await _waitUntil(tester, () {
+        final field = find.byKey(const Key('browse_url_field'));
+        return cookieReceived &&
+            field.evaluate().isNotEmpty &&
+            tester.widget<TextField>(field).controller!.text == needCookieUrl;
+      });
+      if (!loaded && !Platform.isWindows) {
+        markTestSkipped('cookie-backed navigation unavailable');
+        return;
+      }
+      expect(loaded, isTrue, reason: 'U6w: WebView 未携带本次测试的 Cookie 加载目标页');
       await _tapResolvePage(tester);
       final showedDownload = await _waitUntil(
         tester,
@@ -125,10 +135,13 @@ final Finder _downloadButtonFinder = find.ancestor(
   matching: find.byType(FilledButton),
 );
 
-Future<HttpServer> _startBrowseFixtureServer() async {
+Future<HttpServer> _startBrowseFixtureServer({
+  VoidCallback? onAuthenticatedPage,
+}) async {
   final bytes = playableMp4Bytes();
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
 
+  final marker = 'sniff_test=${server.port}';
   server.listen((request) async {
     final path = request.uri.path;
     final clip = 'http://127.0.0.1:${server.port}/clip.mp4';
@@ -154,21 +167,25 @@ Future<HttpServer> _startBrowseFixtureServer() async {
     if (path == '/set-cookie') {
       request.response.headers.set(
         HttpHeaders.setCookieHeader,
-        'secret=1; Path=/',
+        '$marker; Path=/',
       );
       request.response.headers.contentType = ContentType.html;
-      request.response.write('<!DOCTYPE html><html><body>ok</body></html>');
+      // Trigger navigation from the page after WebView has stored the cookie.
+      request.response.write(
+        '<!DOCTYPE html><script>location.replace("/need-cookie")</script>',
+      );
       await request.response.close();
       return;
     }
 
     if (path == '/need-cookie') {
       final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
-      if (!cookie.contains('secret=1')) {
+      if (!cookie.split(';').any((value) => value.trim() == marker)) {
         request.response.statusCode = HttpStatus.forbidden;
         await request.response.close();
         return;
       }
+      onAuthenticatedPage?.call();
       request.response.headers.contentType = ContentType.html;
       request.response.write(
         '<!DOCTYPE html><html><body><a href="$clip">clip</a></body></html>',

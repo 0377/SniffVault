@@ -6,6 +6,21 @@ use crate::types::{LibraryEpisode, LibraryItem, LibraryItemKind};
 use std::collections::HashSet;
 use std::path::Path;
 
+fn base_title(title: &str) -> &str {
+    let Some((base, suffix)) = title.rsplit_once("（副本 ") else {
+        return title;
+    };
+    if suffix
+        .strip_suffix('）')
+        .and_then(|n| n.parse::<u32>().ok())
+        .is_some_and(|n| n >= 2)
+    {
+        base
+    } else {
+        title
+    }
+}
+
 pub(crate) fn validate_merge_pair(
     source: &LibraryItem,
     target: &LibraryItem,
@@ -15,7 +30,7 @@ pub(crate) fn validate_merge_pair(
             "merge requires both items to be series".into(),
         ));
     }
-    if source.title != target.title {
+    if base_title(&source.title) != base_title(&target.title) {
         return Err(EngineError::InvalidArg(
             "merge requires matching title".into(),
         ));
@@ -52,6 +67,7 @@ pub(crate) fn merge_items(
     target: &LibraryItem,
     delete_orphan_files: bool,
 ) -> Result<(), EngineError> {
+    let tx = library.begin_write()?;
     let source_eps = library.list_episodes(&source.id)?;
     let orphan_episode_ids = orphan_episode_ids_for_merge(library, &source_eps, &target.id)?;
     let orphan_ids: HashSet<_> = orphan_episode_ids.iter().cloned().collect();
@@ -69,9 +85,8 @@ pub(crate) fn merge_items(
         }
     }
 
-    if delete_orphan_files && !orphan_paths.is_empty() {
-        delete::delete_files(&orphan_paths)?;
-    }
-
-    library.apply_merge_in_tx(&migrate, &orphan_episode_ids, &source.id, &target.id)
+    LibraryStore::apply_merge_in_tx(&tx, &migrate, &orphan_episode_ids, &source.id, &target.id)?;
+    delete::delete_unreferenced(&tx, &orphan_paths)?;
+    tx.commit()?;
+    Ok(())
 }

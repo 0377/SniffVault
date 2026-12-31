@@ -1,33 +1,12 @@
 use std::ffi::{CStr, CString};
 use std::fs;
 use tempfile::tempdir;
-use video_sniffing_engine::test_api::LibraryStore;
-use video_sniffing_engine::{Engine, LibraryEpisode, LibraryItem, LibraryItemKind};
+use video_sniffing_engine::Engine;
 use video_sniffing_engine_ffi::handle::{engine_destroy, engine_free_string, engine_open};
 use video_sniffing_engine_ffi::sync_dispatch::{
     engine_list_episodes, engine_list_library, engine_merge_library_items, engine_rename_episode,
     engine_rename_library_item,
 };
-
-fn seed_dup(engine: &Engine) -> (String, String) {
-    let store =
-        LibraryStore::open(&engine.media_dir().parent().unwrap().join("library.db")).unwrap();
-    let a = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa".to_string();
-    let b = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb".to_string();
-    for (id, created) in [(&a, 1_i64), (&b, 2_i64)] {
-        store
-            .upsert_item(&LibraryItem {
-                id: id.clone(),
-                kind: LibraryItemKind::Series,
-                title: "示意剧".into(),
-                season: Some(1),
-                poster_path: None,
-                created_at_ms: created,
-            })
-            .unwrap();
-    }
-    (a, b)
-}
 
 #[test]
 fn rename_and_merge_ffi_ok_json() {
@@ -38,21 +17,25 @@ fn rename_and_merge_ffi_ok_json() {
     let (item, _) = engine
         .register_completed_single("旧", media.to_str().unwrap(), None, None)
         .unwrap();
-    let (src, tgt) = seed_dup(&engine);
-    let store =
-        LibraryStore::open(&engine.media_dir().parent().unwrap().join("library.db")).unwrap();
-    let ep = LibraryEpisode {
-        id: "cccccccc-cccc-cccc-cccc-cccccccccccc".to_string(),
-        item_id: src.clone(),
-        index: 1,
-        title: "源1".into(),
-        file_path: engine.media_dir().join("s1.mp4").to_string_lossy().into(),
-        duration_ms: None,
-        position_ms: 0,
-        source_url: None,
+    let mut register = |title: &str, idx: u32| {
+        let path = engine.media_dir().join(format!("ep{idx}.mp4"));
+        fs::write(&path, b"x").unwrap();
+        engine
+            .register_completed_episode(
+                title,
+                Some(1),
+                idx,
+                "集",
+                path.to_str().unwrap(),
+                None,
+                None,
+            )
+            .unwrap()
+            .0
+            .id
     };
-    fs::write(engine.media_dir().join("s1.mp4"), b"x").unwrap();
-    store.upsert_episode(&ep).unwrap();
+    let src = register("示意剧（副本 2）", 1);
+    let tgt = register("示意剧", 2);
     drop(engine);
 
     let path = CString::new(dir.path().to_str().unwrap()).unwrap();

@@ -395,7 +395,7 @@ fn requeue_failed_with_url_resets_progress_and_media_cache() {
         )
         .unwrap();
     store
-        .requeue_failed_with_url("f1", "https://new.example/good.mp4")
+        .requeue_failed_with_url("f1", "https://new.example/good.mp4", false)
         .unwrap();
 
     let task = store.get("f1").unwrap();
@@ -407,8 +407,8 @@ fn requeue_failed_with_url_resets_progress_and_media_cache() {
     assert!(task.error_message.is_none());
     assert!(task.resolved_media_url.is_none());
     assert!(store.load_checkpoint("f1").unwrap().is_none());
-    assert_eq!(task.cookie_header.as_deref(), Some("sid=1"));
-    assert_eq!(task.referer.as_deref(), Some("https://page.example/"));
+    assert!(task.cookie_header.is_none());
+    assert!(task.referer.is_none());
 }
 
 #[test]
@@ -440,7 +440,7 @@ fn requeue_failed_with_url_rejects_needs_sniff() {
         .unwrap();
 
     let err = store
-        .requeue_failed_with_url("sniff", "https://new.example/video.mp4")
+        .requeue_failed_with_url("sniff", "https://new.example/video.mp4", false)
         .unwrap_err();
     assert!(matches!(err, EngineError::NotFound(_)));
 }

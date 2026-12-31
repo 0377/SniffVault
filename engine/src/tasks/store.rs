@@ -27,7 +27,7 @@ const V1_COLUMNS: &[&str] = &[
     "updated_at_ms",
 ];
 
-pub struct TaskStore {
+pub(crate) struct TaskStore {
     conn: Connection,
 }
 
@@ -374,6 +374,7 @@ impl TaskStore {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn parent_progress(&self, parent_id: &str) -> Result<(u32, u32), EngineError> {
         let total: u32 = self.conn.query_row(
             "SELECT COUNT(*) FROM download_tasks WHERE parent_id=?1",
@@ -422,6 +423,7 @@ impl TaskStore {
         }
     }
 
+    #[cfg(test)]
     pub fn clear_checkpoint(&mut self, id: &str) -> Result<(), EngineError> {
         let n = self.conn.execute(
             "UPDATE download_tasks SET checkpoint_json=NULL, updated_at_ms=?1 WHERE id=?2",
@@ -433,6 +435,7 @@ impl TaskStore {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn update_progress_and_checkpoint(
         &mut self,
         id: &str,
@@ -519,17 +522,6 @@ impl TaskStore {
         Ok(())
     }
 
-    pub fn set_output_path(&self, id: &str, path: &str) -> Result<(), EngineError> {
-        let n = self.conn.execute(
-            r#"UPDATE download_tasks SET output_path=?1, updated_at_ms=?2 WHERE id=?3"#,
-            params![path, Self::now_ms(), id],
-        )?;
-        if n == 0 {
-            return Err(EngineError::NotFound(format!("task {id}")));
-        }
-        Ok(())
-    }
-
     pub fn set_library_item_id(&self, id: &str, library_item_id: &str) -> Result<(), EngineError> {
         let n = self.conn.execute(
             r#"UPDATE download_tasks SET library_item_id=?1, updated_at_ms=?2 WHERE id=?3"#,
@@ -554,10 +546,24 @@ impl TaskStore {
         Ok(())
     }
 
-    pub fn requeue_failed_with_url(&self, id: &str, source_url: &str) -> Result<(), EngineError> {
+    pub(crate) fn begin_retry(&self) -> Result<rusqlite::Transaction<'_>, EngineError> {
+        Ok(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?)
+    }
+
+    pub fn requeue_failed_with_url(
+        &self,
+        id: &str,
+        source_url: &str,
+        same_origin: bool,
+    ) -> Result<(), EngineError> {
         let n = self.conn.execute(
             r#"UPDATE download_tasks
                SET source_url=?1,
+                   cookie_header=CASE WHEN ?6 THEN cookie_header END,
+                   referer=CASE WHEN ?6 THEN referer END,
                    resolved_media_url=NULL,
                    progress_bytes=0,
                    total_bytes=NULL,
@@ -574,6 +580,7 @@ impl TaskStore {
                 Self::now_ms(),
                 id,
                 Self::status_to_str(TaskStatus::Failed),
+                same_origin,
             ],
         )?;
         if n == 0 {

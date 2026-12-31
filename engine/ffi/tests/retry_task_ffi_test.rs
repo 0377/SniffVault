@@ -1,35 +1,20 @@
 use std::ffi::{CStr, CString};
 
 use tempfile::tempdir;
-use video_sniffing_engine::tasks::TaskStore;
-use video_sniffing_engine::{DownloadTask, TaskStatus};
+use video_sniffing_engine::Engine;
 use video_sniffing_engine_ffi::handle::{engine_destroy, engine_free_string, engine_open};
 use video_sniffing_engine_ffi::sync_dispatch::{engine_list_tasks, engine_retry_task};
 
 fn seed_failed(data_dir: &std::path::Path, id: &str, source_url: &str) {
-    let store = TaskStore::open(&data_dir.join("tasks.db")).unwrap();
-    store
-        .upsert(&DownloadTask {
-            id: id.into(),
-            parent_id: None,
-            season: None,
-            title: id.into(),
-            source_url: source_url.into(),
-            quality_label: None,
-            status: TaskStatus::Failed,
-            progress_bytes: 0,
-            total_bytes: None,
-            error_message: Some("err".into()),
-            output_path: None,
-            library_item_id: None,
-            episode_index: None,
-            created_at_ms: 1,
-            updated_at_ms: 1,
-            cookie_header: None,
-            referer: None,
-            resolved_media_url: None,
-            poster_url: None,
-        })
+    let mut e = Engine::open(data_dir).unwrap();
+    let generated = e.enqueue_single(id, source_url, None, None, None).unwrap();
+    // Test-only fault injection. Retry itself goes through the public FFI.
+    rusqlite::Connection::open(data_dir.join("tasks.db"))
+        .unwrap()
+        .execute(
+            "UPDATE download_tasks SET id=?1,status='failed',error_message='err' WHERE id=?2",
+            [id, &generated],
+        )
         .unwrap();
 }
 

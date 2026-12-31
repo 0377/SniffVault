@@ -9,7 +9,8 @@ set(PROJECT_NAME "rust_lib_video_sniffing")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
 include("../cargokit/cmake/cargokit.cmake")
-apply_cargokit(${PROJECT_NAME} ../rust video_sniffing_engine_ffi "")
+get_filename_component(ENGINE_FFI_DIR "${CMAKE_SOURCE_DIR}/../../engine/ffi" ABSOLUTE)
+apply_cargokit(${PROJECT_NAME} "${ENGINE_FFI_DIR}" video_sniffing_engine_ffi "")
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an

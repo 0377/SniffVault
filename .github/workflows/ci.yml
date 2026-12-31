@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   pull_request:
     branches: [main]
   push:
@@ -42,9 +43,13 @@ jobs:
           run-clippy: "true"
 
   flutter-test:
-    name: flutter-test
+    name: flutter-test (${{ matrix.os }})
     needs: fmt
-    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
 
@@ -56,9 +61,11 @@ jobs:
         run: bash engine/scripts/fetch_ffmpeg.sh
 
       - name: Verify Rust FFI symlink
-        run: test -L app/rust || test -d app/rust_builder/rust
+        if: runner.os == 'macOS'
+        run: test -f app/rust_builder/rust/Cargo.toml
 
       - name: Configure Flutter for macOS
+        if: runner.os == 'macOS'
         run: |
           flutter config --enable-macos-desktop
           flutter config --no-enable-swift-package-manager
@@ -73,7 +80,7 @@ jobs:
   flutter-integration:
     name: flutter-integration (${{ matrix.suite }})
     needs: fmt
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +96,7 @@ jobs:
         run: bash engine/scripts/fetch_ffmpeg.sh
 
       - name: Verify Rust FFI symlink
-        run: test -L app/rust || test -d app/rust_builder/rust
+        run: test -f app/rust_builder/rust/Cargo.toml
 
       - name: Configure Flutter for macOS integration tests
         run: |
@@ -119,6 +126,5 @@ jobs:
           elif [ "${{ matrix.suite }}" = "library_settings_retry" ]; then
             flutter test integration_test/library_settings_retry_test.dart -d macos
           else
-            flutter test integration_test/ui_test.dart -d macos \
-              --dart-define=INTEGRATION_SKIP_PLAYER=true
+            flutter test integration_test/ui_test.dart -d macos
           fi

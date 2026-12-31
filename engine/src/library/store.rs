@@ -5,7 +5,7 @@ use crate::types::{LibraryEpisode, LibraryItem, LibraryItemKind};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
-pub struct LibraryStore {
+pub(crate) struct LibraryStore {
     conn: Connection,
 }
 
@@ -17,7 +17,58 @@ impl LibraryStore {
         let conn = Connection::open(db_path)?;
         conn.execute_batch(DB_PRAGMAS)?;
         conn.execute_batch(LIBRARY_SCHEMA)?;
-        Ok(Self { conn })
+        let store = Self { conn };
+        store.ensure_series_keys()?;
+        Ok(store)
+    }
+
+    pub(crate) fn begin_write(&self) -> Result<rusqlite::Transaction<'_>, EngineError> {
+        Ok(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?)
+    }
+
+    fn ensure_series_keys(&self) -> Result<(), EngineError> {
+        let index_count: i64 = self.conn.query_row(
+            "SELECT count(*) FROM sqlite_master
+             WHERE type='index' AND name IN ('series_season','series_no_season')",
+            [],
+            |r| r.get(0),
+        )?;
+        if index_count == 2 {
+            return Ok(());
+        }
+        let tx = self.begin_write()?;
+        // Preserve every historical shell and its episode IDs, including conflicting indices.
+        let mut stmt = tx.prepare(
+            "SELECT id,title,season FROM (
+                SELECT id,title,season,
+                       row_number() OVER (PARTITION BY title,season ORDER BY created_at_ms,id) AS ordinal
+                FROM library_items WHERE kind='series'
+            ) WHERE ordinal>1 ORDER BY title,season,ordinal")?;
+        let duplicates = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<u32>>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        for (id, title, season) in duplicates {
+            for n in 2.. {
+                let copy = format!("{title}（副本 {n}）");
+                if self.find_series_by_title_season(&copy, season)?.is_none() {
+                    self.update_item_title(&id, &copy)?;
+                    break;
+                }
+            }
+        }
+        tx.execute_batch(super::schema::SERIES_KEYS)?;
+        tx.commit()?;
+        Ok(())
     }
 
     fn kind_to_str(k: &LibraryItemKind) -> &'static str {
@@ -344,10 +395,6 @@ impl LibraryStore {
         Ok(())
     }
 
-    pub(crate) fn conn(&self) -> &Connection {
-        &self.conn
-    }
-
     pub(crate) fn remove_item_in_tx(
         &self,
         tx: &rusqlite::Transaction,
@@ -360,6 +407,7 @@ impl LibraryStore {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn remove_item(&self, id: &str) -> Result<(), EngineError> {
         self.conn
             .execute("DELETE FROM library_items WHERE id=?1", params![id])?;
@@ -401,13 +449,12 @@ impl LibraryStore {
     }
 
     pub(crate) fn apply_merge_in_tx(
-        &self,
+        tx: &rusqlite::Transaction<'_>,
         migrate: &[(String, String)],
         orphan_episode_ids: &[String],
         source_item_id: &str,
         target_item_id: &str,
     ) -> Result<(), EngineError> {
-        let tx = self.conn.unchecked_transaction()?;
         for (episode_id, new_item_id) in migrate {
             let n = tx.execute(
                 "UPDATE library_episodes SET item_id=?1 WHERE id=?2",
@@ -426,7 +473,7 @@ impl LibraryStore {
                 return Err(EngineError::NotFound(format!("episode {episode_id}")));
             }
         }
-        Self::migrate_poster_path_in_tx(&tx, source_item_id, target_item_id)?;
+        Self::migrate_poster_path_in_tx(tx, source_item_id, target_item_id)?;
         let n = tx.execute(
             "DELETE FROM library_items WHERE id=?1",
             params![source_item_id],
@@ -434,7 +481,6 @@ impl LibraryStore {
         if n == 0 {
             return Err(EngineError::NotFound(format!("item {source_item_id}")));
         }
-        tx.commit()?;
         Ok(())
     }
 }

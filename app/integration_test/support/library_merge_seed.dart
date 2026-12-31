@@ -8,7 +8,7 @@ const _targetItemId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const _sourceEpId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const _targetEpId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
-/// 经 [EngineHost] 已打开的 data 目录写入两个同 title+season 的 Series 壳；
+/// 经 [EngineHost] 已打开的 data 目录写入原剧和同季迁移副本；
 /// source 写入 idx=1，target 写入 idx=2（避免冲突），返回 (sourceItemId, targetItemId)。
 Future<(String, String)> seedDuplicateSeriesForIntegration(
   EngineHost host,
@@ -31,7 +31,7 @@ Future<(String, String)> seedDuplicateSeriesForIntegration(
     db.execute('BEGIN');
     db.execute('''
 INSERT INTO library_items (id, kind, title, season, poster_path, created_at_ms) VALUES
-  ('$_sourceItemId', 'series', '${_escapeSql(title)}', $season, NULL, 1),
+  ('$_sourceItemId', 'series', '${_escapeSql(title)}（副本 2）', $season, NULL, 1),
   ('$_targetItemId', 'series', '${_escapeSql(title)}', $season, NULL, 2);
 INSERT INTO library_episodes (id, item_id, idx, title, file_path, duration_ms, position_ms, source_url) VALUES
   ('$_sourceEpId', '$_sourceItemId', 1, '源1', '${_escapeSql(sourceFile.path)}', 10000, 0, NULL),

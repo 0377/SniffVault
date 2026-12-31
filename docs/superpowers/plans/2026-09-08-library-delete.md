@@ -1,3 +1,5 @@
+> 0.2.1 修订见 [稳定性修复规格](../specs/2026-12-31-stability-design.md)。本文件中重试鉴权、同名剧集、共享文件删除与测试种子冲突的部分以修订为准。
+
 # Plan 9a 片库删除 Implementation Plan
 
 > **修订**: 2026-09-08 review（路径校验策略、`active_cast`、L9-3/3b/6、TV Shortcuts、U11 完整步骤、发版 `v0.1.1`）

@@ -54,21 +54,34 @@ pub(crate) fn collect_deletion_paths(
 }
 
 /// 按顺序删除；中途失败则 DB 不变，已删文件不回滚（规格 L9-5 允许）。
-pub(crate) fn delete_files(paths: &[PathBuf]) -> Result<(), EngineError> {
-    for path in paths {
+pub(crate) fn delete_unreferenced(
+    tx: &rusqlite::Transaction<'_>,
+    paths: &[PathBuf],
+) -> Result<(), EngineError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut pending: std::collections::HashSet<_> = paths.iter().cloned().collect();
+    // The transaction already excludes deleted rows. Legacy records can contain aliases.
+    let mut stmt = tx.prepare(
+        "SELECT file_path FROM library_episodes
+         UNION ALL SELECT poster_path FROM library_items WHERE poster_path IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let file = PathBuf::from(row.get::<_, String>(0)?);
+        if !pending.remove(&file) {
+            if let Ok(path) = file.canonicalize() {
+                pending.remove(&path);
+            }
+        }
+    }
+    for path in paths.iter().filter(|p| pending.contains(*p)) {
         match std::fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(EngineError::Io(e)),
         }
     }
-    Ok(())
-}
-
-pub(crate) fn remove_item_record(library: &LibraryStore, item_id: &str) -> Result<(), EngineError> {
-    library.get_item(item_id)?;
-    let tx = library.conn().unchecked_transaction()?;
-    library.remove_item_in_tx(&tx, item_id)?;
-    tx.commit()?;
     Ok(())
 }

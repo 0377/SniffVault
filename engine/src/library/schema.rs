@@ -24,3 +24,11 @@ CREATE TABLE IF NOT EXISTS library_episodes (
 CREATE INDEX IF NOT EXISTS idx_episodes_item ON library_episodes(item_id);
 CREATE INDEX IF NOT EXISTS idx_items_title_season ON library_items(title, season);
 "#;
+
+// Applied only after historical duplicate titles have been disambiguated.
+pub(super) const SERIES_KEYS: &str = r#"
+CREATE UNIQUE INDEX IF NOT EXISTS series_season ON library_items(title,season)
+  WHERE kind='series' AND season IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS series_no_season ON library_items(title)
+  WHERE kind='series' AND season IS NULL;
+"#;

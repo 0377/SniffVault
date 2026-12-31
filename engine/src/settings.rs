@@ -17,7 +17,13 @@ pub fn validate_media_dir(name: &str) -> Result<(), EngineError> {
             "media_dir must not be an absolute path".into(),
         ));
     }
-    if name.contains("..") || name.contains('/') || name.contains('\\') {
+    if name.trim().is_empty()
+        || name.ends_with([' ', '.'])
+        || name.contains(':')
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+    {
         return Err(EngineError::InvalidArg(
             "media_dir must be a single relative directory name".into(),
         ));
@@ -60,5 +66,31 @@ pub fn save(path: &Path, settings: &EngineSettings) -> Result<(), EngineError> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, raw)?;
     std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub(crate) fn prepare_media_dir(data_dir: &Path, name: &str) -> Result<(), EngineError> {
+    validate_media_dir(name)?;
+    let path = data_dir.join(name);
+    match std::fs::create_dir(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+    let meta = path.symlink_metadata()?;
+    if !meta.is_dir() || path.canonicalize()?.parent() != Some(data_dir.canonicalize()?.as_path()) {
+        return Err(EngineError::InvalidArg(
+            "media_dir must be a direct directory under data_dir".into(),
+        ));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(EngineError::InvalidArg(
+                "media_dir must not be a reparse point".into(),
+            ));
+        }
+    }
     Ok(())
 }

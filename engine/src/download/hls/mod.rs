@@ -5,6 +5,7 @@ pub(crate) mod segments;
 use crate::download::checkpoint::{
     hls_encryption_from_playlist, persist_hls_snapshot, Checkpoint, CheckpointBody, HlsEncryption,
 };
+#[cfg(test)]
 use crate::download::ffmpeg::{BundledFfmpegLocator, FfmpegLocator};
 use crate::download::hls::merge::merge_segments_to_mp4;
 use crate::download::hls::playlist::{
@@ -188,6 +189,7 @@ pub(crate) async fn download_hls_to_mp4(
     Ok(output_mp4.to_path_buf())
 }
 
+#[cfg(test)]
 pub(crate) async fn download_hls_to_mp4_with_bundled_ffmpeg(
     http: &HttpClient,
     temp_dir: &Path,

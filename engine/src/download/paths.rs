@@ -12,7 +12,7 @@ pub fn sanitize_filename(title: &str) -> String {
         })
         .collect();
     if out.len() > 120 {
-        out.truncate(120);
+        out.truncate(out.floor_char_boundary(120));
     }
     if out.is_empty() {
         "download".into()
@@ -23,13 +23,14 @@ pub fn sanitize_filename(title: &str) -> String {
 
 pub fn output_filename(task: &DownloadTask) -> String {
     let base = sanitize_filename(&task.title);
+    let id = sanitize_filename(&task.id);
     if task.parent_id.is_some() {
         if let Some(index) = task.episode_index {
             if let Some(season) = task.season {
-                return format!("{base}_S{season}E{index}.mp4");
+                return format!("{base}_S{season}E{index}--{id}.mp4");
             }
-            return format!("{base}_E{index}.mp4");
+            return format!("{base}_E{index}--{id}.mp4");
         }
     }
-    format!("{base}.mp4")
+    format!("{base}--{id}.mp4")
 }

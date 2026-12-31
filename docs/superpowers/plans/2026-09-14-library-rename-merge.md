@@ -1,3 +1,5 @@
+> 0.2.1 修订见 [稳定性修复规格](../specs/2026-12-31-stability-design.md)。本文件中重试鉴权、同名剧集、共享文件删除与测试种子冲突的部分以修订为准。
+
 # Plan 9b 片库重命名与 Series 合并 Implementation Plan
 
 > **修订**: 2026-09-14 review（Series 标题范围、Store 事务门面、L9b-9/10、W9b-5/6、Task 7/8 拆分、补全占位测试）

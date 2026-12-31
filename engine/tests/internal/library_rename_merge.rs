@@ -2,11 +2,9 @@ use tempfile::tempdir;
 use video_sniffing_engine::Engine;
 use video_sniffing_engine::EngineError;
 
-#[path = "support/library_merge_seed.rs"]
-mod library_merge_seed;
+use super::library_merge_seed;
 
-#[path = "support/library_dirty.rs"]
-mod library_dirty;
+use super::library_dirty;
 
 #[test]
 fn rename_library_item_persists_after_reopen() {

@@ -1,7 +1,7 @@
 use std::ffi::{CStr, CString};
 
 use tempfile::tempdir;
-use video_sniffing_engine::tasks::TaskStore;
+use video_sniffing_engine::Engine;
 use video_sniffing_engine_ffi::handle::{engine_destroy, engine_free_string, engine_open};
 use video_sniffing_engine_ffi::sync_dispatch::{engine_enqueue_single, engine_list_tasks};
 
@@ -97,8 +97,13 @@ fn enqueue_single_with_poster_only_opts_persists_poster_url() {
     unsafe { engine_free_string(result) };
     unsafe { engine_destroy(handle) };
 
-    let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
-    let task = store.get(task_id).unwrap();
+    let task = Engine::open(dir.path())
+        .unwrap()
+        .list_tasks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == task_id)
+        .unwrap();
     assert_eq!(
         task.poster_url.as_deref(),
         Some("https://example.com/p.jpg")

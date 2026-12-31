@@ -1,3 +1,3 @@
 pub(crate) mod schema;
 mod store;
-pub use store::TaskStore;
+pub(crate) use store::TaskStore;

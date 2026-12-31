@@ -1,5 +1,3 @@
-mod support;
-
 use std::ffi::CString;
 
 use tempfile::tempdir;

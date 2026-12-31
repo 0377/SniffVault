@@ -10,120 +10,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  fmt:
-    name: fmt
-    runs-on: ubuntu-latest
+  checks:
+    uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/rust-check
-        with:
-          run-fmt: "true"
-          run-test: "false"
-          run-clippy: "false"
-
-  test-clippy:
-    name: test-clippy (${{ matrix.os }})
-    needs: fmt
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/rust-check
-        with:
-          run-fmt: "false"
-          run-test: "true"
-          run-clippy: "true"
-
-  flutter-test:
-    name: flutter-test
-    needs: fmt
-    runs-on: macos-14
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - name: Fetch bundled ffmpeg for HLS tests
-        run: bash engine/scripts/fetch_ffmpeg.sh
-
-      - name: Verify Rust FFI symlink
-        run: test -L app/rust || test -d app/rust_builder/rust
-
-      - name: Configure Flutter for macOS
-        run: |
-          flutter config --enable-macos-desktop
-          flutter config --no-enable-swift-package-manager
-
-      - name: Flutter widget tests
-        timeout-minutes: 15
-        run: |
-          cd app
-          flutter pub get
-          flutter test
-
-  flutter-integration:
-    name: flutter-integration (${{ matrix.suite }})
-    needs: fmt
-    runs-on: macos-14
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [engine, ui, deeplink, cast, browse, library_settings_retry]
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - name: Fetch bundled ffmpeg for HLS tests
-        run: bash engine/scripts/fetch_ffmpeg.sh
-
-      - name: Verify Rust FFI symlink
-        run: test -L app/rust || test -d app/rust_builder/rust
-
-      - name: Configure Flutter for macOS integration tests
-        run: |
-          flutter config --enable-macos-desktop
-          flutter config --no-enable-swift-package-manager
-
-      - name: Flutter macOS integration test (${{ matrix.suite }})
-        timeout-minutes: 30
-        run: |
-          cd app
-          flutter pub get
-          pkill -9 -f SniffVault.app 2>/dev/null || true
-          if [ "${{ matrix.suite }}" = "engine" ]; then
-            flutter test integration_test/engine_smoke_test.dart -d macos
-          elif [ "${{ matrix.suite }}" = "deeplink" ]; then
-            flutter test integration_test/deep_link_test.dart -d macos
-          elif [ "${{ matrix.suite }}" = "cast" ]; then
-            flutter test integration_test/cast_test.dart -d macos
-          elif [ "${{ matrix.suite }}" = "browse" ]; then
-            flutter test integration_test/browse_test.dart -d macos
-          elif [ "${{ matrix.suite }}" = "library_settings_retry" ]; then
-            flutter test integration_test/library_settings_retry_test.dart -d macos
-          else
-            flutter test integration_test/ui_test.dart -d macos \
-              --dart-define=INTEGRATION_SKIP_PLAYER=true
-          fi
 
   build-android:
     name: build-android
-    needs: [test-clippy, flutter-test, flutter-integration]
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -143,7 +37,7 @@ jobs:
 
       - run: bash engine/scripts/fetch_ffmpeg_android.sh
 
-      - run: test -L app/rust || test -d app/rust_builder/rust
+      - run: git ls-files --error-unmatch engine/ffi/Cargo.toml
 
       - run: cd app && flutter pub get
 
@@ -158,8 +52,8 @@ jobs:
 
   build-macos:
     name: build-macos
-    needs: [test-clippy, flutter-test, flutter-integration]
-    runs-on: macos-14
+    needs: checks
+    runs-on: macos-latest
     permissions:
       contents: read
     steps:
@@ -171,7 +65,7 @@ jobs:
 
       - run: bash engine/scripts/fetch_ffmpeg.sh
 
-      - run: test -L app/rust || test -d app/rust_builder/rust
+      - run: git ls-files --error-unmatch engine/ffi/Cargo.toml
 
       - run: cd app && flutter pub get
 
@@ -191,7 +85,7 @@ jobs:
 
   build-windows:
     name: build-windows
-    needs: [test-clippy, flutter-test, flutter-integration]
+    needs: checks
     runs-on: windows-latest
     permissions:
       contents: read
@@ -204,14 +98,20 @@ jobs:
 
       - run: bash engine/scripts/fetch_ffmpeg.sh
 
-      - run: test -L app/rust || test -d app/rust_builder/rust
+      - run: git ls-files --error-unmatch engine/ffi/Cargo.toml
 
       - run: cd app && flutter pub get
 
-      - name: Verify Windows WebView plugin registration
-        run: Select-String -Path app/windows/flutter/generated_plugin_registrant.cc -Pattern webview_win_floating
-
       - run: cd app && flutter build windows --release
+
+      - name: Verify WebView and bundled FFmpeg
+        shell: pwsh
+        run: |
+          if (!(Select-String -Quiet -Path app/windows/flutter/generated_plugin_registrant.cc -Pattern webview_win_floating)) {
+            throw 'WebView plugin missing'
+          }
+          & ./app/build/windows/x64/runner/Release/ffmpeg.exe -version
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg failed to start' }
 
       - shell: pwsh
         run: |
@@ -225,7 +125,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [test-clippy, flutter-test, flutter-integration, build-android, build-macos, build-windows]
+    needs: [checks, build-android, build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

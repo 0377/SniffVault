@@ -53,6 +53,12 @@ pub fn macos_bundle_ffmpeg_path_from_exe(exe: &Path) -> Option<PathBuf> {
     ffmpeg.is_file().then_some(ffmpeg)
 }
 
+#[cfg(windows)]
+fn windows_bundle_ffmpeg_path_from_exe(exe: &Path) -> Option<PathBuf> {
+    let tool = exe.parent()?.join(ffmpeg_binary_name());
+    tool.is_file().then_some(tool)
+}
+
 fn macos_app_bundle_ffmpeg_path() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
@@ -75,6 +81,13 @@ impl BundledFfmpegLocator {
 #[cfg_attr(not(test), allow(dead_code))]
 impl FfmpegLocator for BundledFfmpegLocator {
     fn resolve(&self) -> Result<PathBuf, EngineError> {
+        #[cfg(windows)]
+        if let Some(path) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| windows_bundle_ffmpeg_path_from_exe(&exe))
+        {
+            return Ok(path);
+        }
         if let Some(path) = macos_app_bundle_ffmpeg_path() {
             return Ok(path);
         }
@@ -97,6 +110,8 @@ impl FfmpegLocator for BundledFfmpegLocator {
 fn ffmpeg_not_found_message() -> String {
     if cfg!(target_os = "android") {
         "未找到 ffmpeg，请重新安装应用；开发构建请执行 engine/scripts/fetch_ffmpeg_android.sh 并重新编译".to_string()
+    } else if cfg!(windows) {
+        "未找到 ffmpeg.exe，请重新安装完整 Windows 包".into()
     } else {
         format!(
             "未找到 ffmpeg，请执行 engine/scripts/fetch_ffmpeg.sh，或确保应用包内存在 Resources/{}",
@@ -165,4 +180,14 @@ mod tests {
         let resolved = macos_bundle_ffmpeg_path_from_exe(&exe);
         assert_eq!(resolved.as_deref(), Some(bundle_ffmpeg.as_path()));
     }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn windows_bundle_finds_sibling_executable() {
+    let d = tempfile::tempdir().unwrap();
+    let exe = d.path().join("SniffVault.exe");
+    let tool = d.path().join("ffmpeg.exe");
+    std::fs::write(&tool, b"fixture").unwrap();
+    assert_eq!(windows_bundle_ffmpeg_path_from_exe(&exe), Some(tool));
 }

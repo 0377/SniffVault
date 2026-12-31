@@ -1,3 +1,5 @@
+> 0.2.1 修订见 [稳定性修复规格](../specs/2026-12-31-stability-design.md)。本文件中重试鉴权、同名剧集、共享文件删除与测试种子冲突的部分以修订为准。
+
 # 设置目录选择器与失败任务改 URL 重试设计（Plan 9d）
 
 **日期**: 2026-09-14  
@@ -130,7 +132,7 @@ pub fn retry_task(
    - `status = Queued`。
 4. 调用 `cleanup_download_temp(media_dir, task_id)` 删除 `{media_dir}/.dl/{task_id}/`（与 `cancel_task` 同源辅助，目录不存在视为成功）。
 5. 若存在 `parent_id`，`sync_parent_status`。
-6. **不** 修改 `cookie_header` / `referer` / `poster_url`（用户改的是资源页 URL，鉴权上下文保留；若新页需新 Cookie，用户应重新从浏览入队——v0.3 可增强）。
+6. 仅同源 HTTP(S) 修改保留 cookie_header / referer，跨源清空二者。poster_url 不变。
 
 **`TaskStore` 增量**（crate-private）：
 
@@ -326,6 +328,6 @@ CI：并入现有 `flutter-integration` matrix，新增 **`library_settings_retr
 | Android TV | **隐藏**选择文件夹 |
 | 重试快路径 | 刷新图标 → `retry_task(id, None)` |
 | 改 URL | 菜单 + 对话框 → `retry_task(id, Some(url))` |
-| 改 URL 时重置 | `resolved_media_url`、进度、`output_path`、`checkpoint_json`、`.dl/{id}`；保留 cookie/referer |
+| 改 URL 时重置 | `resolved_media_url`、进度、`output_path`、`checkpoint_json`、`.dl/{id}`；仅同源保留 cookie/referer |
 | `needs_sniff` | **拒绝** `retry_task`；无改 URL 菜单 |
 | 测试反模式 | 删除 `requeue_failed_task` 直写 TaskStore |

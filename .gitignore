@@ -33,8 +33,12 @@ Thumbs.db
 *.db
 *.log
 
-# 本地规格/计划（不入库）
-docs/
+# 仅跟踪项目规格和实施计划
+docs/*
+!docs/superpowers/
+docs/superpowers/*
+!docs/superpowers/specs/
+!docs/superpowers/plans/
 
 # Git worktrees（agent 隔离开发）
 .worktrees/

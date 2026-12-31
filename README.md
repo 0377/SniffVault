@@ -4,19 +4,29 @@
 
 开源个人离线视频库：在应用内解析/嗅探视频资源，缓存到本地播放。支持 Android、iOS、Windows、macOS、Android TV（自编译安装）。
 
+## 0.2.1 开发版
+
+本版升级会在首次打开片库时为同名同季的重复剧集添加「（副本 N）」后缀，未填季数也适用。保留所有分集、文件、海报和进度。升级前建议备份应用数据目录。重命名不会覆盖已有同名同季剧集，确认需要后可在详情页手动合并副本。
+
+新下载文件名包含任务 ID，已有缓存不搬移。删除条目、分集和合并清理时保留其他记录仍使用的文件。更换下载地址仅限 HTTP(S)，协议、主机或有效端口改变后不会复用原 Cookie 和 Referer。如需重新登录，请从内置浏览器重新入队。
+
+内置浏览器在页面加载完成后也会检查已有的 video 和 source 标签，补上脚本注入之前已加载的视频候选。
+
+Rust 调用方使用 Engine 写入领域数据。存储和下载内部测试已移到 engine/tests/internal，通过 cargo test --manifest-path engine/Cargo.toml --lib 执行。详见[规格](docs/superpowers/specs/2026-12-31-stability-design.md)和[实施计划](docs/superpowers/plans/2026-12-31-stability.md)。
+
 ## 使用责任
 
 本工具仅供用户缓存其有权离线使用的内容。请遵守当地法律法规与内容提供方条款。项目不提供任何侵权片源导航。
 
 ## 仓库结构
 
-- `engine/` — Rust 核心（片库、任务、后续下载/解析/LAN）
+- `engine/` — Rust 核心（片库、任务、下载、解析、LAN）
 - `app/` — Flutter UI（片库、浏览、任务、添加、播放器；Riverpod + go_router + media_kit）
 - `platforms/` — 原生胶水（`webview_sniff`：Cookie 仓 + Android `isTelevision`；`share_ingress`：iOS Share Extension 源文件托管）
 
 ## 持续集成
 
-合并到 `main` 前须通过 GitHub Actions：**fmt**（ubuntu）、**test + clippy**（Linux / macOS / Windows 三平台）、**flutter-test**（macOS 单元测试）、**flutter-integration**（macOS 引擎 FFI、UI、深链 U8、投送 U10、浏览 U6、片库删除 U11、片库合并 U11b、片库海报 U11c 与设置/失败重试 U11d 集成冒烟，并行 job）。
+合并到 `main` 前须通过 GitHub Actions：**fmt**（ubuntu）、**test + clippy**（Linux / macOS / Windows 三平台）、**flutter-test**（macOS / Windows 单元测试）、**flutter-integration**（macOS 引擎 FFI、UI、深链 U8、投送 U10、浏览 U6、片库删除 U11、片库合并 U11b、片库海报 U11c 与设置/失败重试 U11d 集成冒烟，并行 job）。
 
 本地可运行与 CI 相同检查：
 
@@ -27,7 +37,7 @@ cargo clippy --manifest-path engine/Cargo.toml --all-targets --all-features -- -
 cd app && flutter pub get && flutter test
 ```
 
-发版：推送 `v*` tag（如 `v0.1.0`）触发 Release workflow（`.github/workflows/release.yml`），质量检查通过后自动创建 GitHub Release。
+发版复用上述完整 CI。推送 `v*` tag（如 `v0.1.0`）触发 Release workflow（`.github/workflows/release.yml`），质量检查通过后自动创建 GitHub Release。
 
 ## 构建引擎
 
@@ -39,7 +49,7 @@ cd engine && cargo test --workspace
 
 ## Flutter + FFI
 
-`app/` 通过 Cargokit（`rust_lib_video_sniffing`）在构建时编译 `engine/ffi`；`app/rust` 与 `app/rust_builder/rust` 均符号链接至 `engine/ffi`。
+`app/` 通过 Cargokit（`rust_lib_video_sniffing`）在构建时编译 `engine/ffi`；Windows 和 Android 直接定位 `engine/ffi`，无需 Git 符号链接。Apple 构建仍需保留 `app/rust_builder/rust` 链接。
 
 前置：安装 [Flutter](https://docs.flutter.dev/get-started/install) stable，macOS 桌面需启用 desktop 支持。
 
@@ -82,12 +92,14 @@ HLS 合并相关集成测试需要本机可用的 `ffmpeg`。在 `engine/` 目�
 
 主流程：启动应用 →「添加」粘贴 URL → 解析并入队 →「任务」查看进度 →「片库」播放已缓存内容。
 
-macOS 桌面版与 Android 版 HLS 下载会把 `ffmpeg` 打进应用包。构建前请在 `engine/` 执行：
+Windows、macOS 与 Android 版 HLS 下载会把 `ffmpeg` 打进应用包。构建前请在 `engine/` 执行：
 
 ```bash
 ./scripts/fetch_ffmpeg.sh              # macOS / Linux / Windows 宿主与桌面版
 ./scripts/fetch_ffmpeg_android.sh      # Android 各 ABI（真机与模拟器）
 ```
+
+Windows 构建请在 Git Bash 中运行宿主脚本。发布包中的 `ffmpeg.exe` 与应用主程序同目录，发布流程会验证它可以启动。
 
 发布 Android 包时建议使用分 ABI 构建以减小体积：
 
@@ -100,9 +112,7 @@ cd app
 flutter pub get
 flutter run -d macos   # 或 android / ios / windows
 flutter test
-# CI 等价（跳过无头环境不稳定的播放器步骤）
-flutter test integration_test/ui_test.dart -d macos --dart-define=INTEGRATION_SKIP_PLAYER=true
-# 完整 U1–U3（含播放进度回写，需本机 GUI）
+# CI 与发版均验证完整 U1–U3（含播放进度回写）
 flutter test integration_test/ui_test.dart -d macos
 ```
 
@@ -179,9 +189,9 @@ cd app && flutter test integration_test/library_delete_test.dart -d macos
 
 ## 片库重命名与 Series 合并（Plan 9b）
 
-片库详情 → ⋮ → 重命名条目或分集；可将两个同剧名同季数的 Series 壳合并为一个，idx 冲突时保留目标分集及其播放进度。合并不修改磁盘文件名。
+片库详情 → ⋮ → 重命名条目或分集；可将同基础剧名同季数的原剧和副本合并为一个，idx 冲突时保留目标分集及其播放进度。合并不修改磁盘文件名。
 
-U11b 为 **Engine 级** merge 冒烟（经 `EngineHost` / FFI，不走完整 UI 向导）：seed 两个同 title+season Series 壳各 1 集 → `mergeLibraryItems` → 片库剩 1 条 Series、目标下 2 分集。
+U11b 为 **Engine 级** merge 冒烟（经 `EngineHost` / FFI，不走完整 UI 向导）：准备同一季的原剧和副本各 1 集 → `mergeLibraryItems` → 片库剩 1 条 Series、目标下 2 分集。
 
 ```bash
 cd app && flutter test integration_test/library_rename_merge_test.dart -d macos
@@ -218,7 +228,7 @@ cd app && flutter test integration_test/library_settings_retry_test.dart -d maco
 
 规格见 `docs/superpowers/specs/2026-09-14-library-settings-retry-design.md`。
 
-**v0.2.0**：Plan 9a–9d 全部验收后打 tag。
+**v0.2.0** 已发布，包含 Plan 9a–9d。
 
 ## 可交付 v0.1（Plan 8）
 

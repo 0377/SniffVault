@@ -13,6 +13,11 @@ void main() {
     expect(sniffScript, contains('.url'));
   });
 
+  test('U7 detects video sources already present when the page finishes', () {
+    expect(sniffScript, contains('video[src]'));
+    expect(sniffScript, contains('video source[src]'));
+  });
+
   test('sniff channel name matches JavaScript SniffChannel', () {
     expect(sniffChannelName, 'SniffChannel');
   });

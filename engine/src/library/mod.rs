@@ -5,4 +5,4 @@ pub(crate) mod rename;
 mod schema;
 mod store;
 
-pub use store::LibraryStore;
+pub(crate) use store::LibraryStore;
