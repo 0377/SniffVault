@@ -15,6 +15,10 @@ impl Scheduler {
         }
     }
 
+    pub fn set_max_concurrency(&mut self, max_concurrency: u32) {
+        self.max_concurrency = max_concurrency;
+    }
+
     pub fn pause_globally(&mut self) {
         self.paused_globally = true;
     }

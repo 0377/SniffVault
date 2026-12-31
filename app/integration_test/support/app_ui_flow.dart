@@ -11,7 +11,6 @@ import 'package:video_sniffing/engine/models/task_status.dart';
 import 'package:video_sniffing/engine/native_bindings.dart';
 import 'package:video_sniffing/providers/engine_host_provider.dart';
 import 'package:video_sniffing/providers/engine_repository.dart';
-import 'package:video_sniffing/providers/library_provider.dart';
 import 'package:video_sniffing/router.dart';
 
 import 'playable_mp4.dart';
@@ -38,12 +37,6 @@ EngineRepository _testRepo(WidgetTester tester) {
   return ProviderScope.containerOf(
     tester.element(find.byType(MaterialApp)),
   ).read(engineRepositoryProvider);
-}
-
-void _invalidateLibrary(WidgetTester tester) {
-  ProviderScope.containerOf(
-    tester.element(find.byType(MaterialApp)),
-  ).invalidate(libraryProvider);
 }
 
 Future<void> _startFixtureServer() async {
@@ -265,7 +258,6 @@ Future<void> _waitForTaskCompleted(
       if (task.status == TaskStatus.completed) {
         await pumpEngineEvents(tester);
         await _waitForLibraryItemInEngine(tester, title);
-        _invalidateLibrary(tester);
         await pumpEngineEvents(tester);
         return;
       }

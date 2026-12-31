@@ -48,6 +48,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   String? _loadError;
   String? _lastMainFrameUrl;
   String? _appliedUserAgent;
+  bool _pageLoading = false;
+  bool? _floatingVisible;
+  bool _resolving = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
   bool _batchSniffStarted = false;
@@ -61,13 +64,16 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       ref.read(batchSniffCoordinatorProvider).cancel();
       ref.read(batchSniffParentIdProvider.notifier).state = null;
     }
+    _setFloatingVisibility(false);
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeStartBatchSniff());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _maybeStartBatchSniff(),
+    );
   }
 
   @override
@@ -117,11 +123,25 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       final path = windowsWebViewUserDataPath;
       if (path != null && path.isNotEmpty) {
         return WebViewController.fromPlatformCreationParams(
-          WindowsWebViewControllerCreationParams(userDataFolder: path),
+          WindowsWebViewControllerCreationParams(
+            userDataFolder: path,
+            suspendDuringDeactive: false,
+          ),
         );
       }
     }
     return WebViewController();
+  }
+
+  // A native WebView2 window is not clipped by Flutter's Offstage widget.
+  void _setFloatingVisibility(bool visible) {
+    final platform = _controller?.platform;
+    if (platform is! WindowsPlatformWebViewController ||
+        _floatingVisible == visible) {
+      return;
+    }
+    _floatingVisible = visible;
+    unawaited(platform.controller.setVisibility(visible));
   }
 
   void _ensureController(BrowseSession session, String? userAgent) {
@@ -146,10 +166,18 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
           onPageStarted: (url) {
             _onMainFrameNavigation(session, url);
             if (mounted) {
-              setState(() => _loadError = null);
+              setState(() {
+                _loadError = null;
+                _pageLoading = true;
+              });
             }
           },
           onPageFinished: (url) async {
+            if (!mounted || url == 'about:blank') return;
+            if (url == _lastMainFrameUrl ||
+                url == _pendingLoadUrl?.toString()) {
+              setState(() => _pageLoading = false);
+            }
             try {
               await _controller?.runJavaScript(sniffScript);
             } catch (_) {}
@@ -170,6 +198,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final pending =
         _pendingLoadUrl ?? session.pendingLoadUrl ?? session.currentUrl;
     if (pending != null) {
+      _pageLoading = true;
       controller.loadRequest(pending);
     }
   }
@@ -212,6 +241,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     }
     setState(() {
       _pendingLoadUrl = uri;
+      _pageLoading = true;
       _loadError = null;
     });
     try {
@@ -303,7 +333,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final uri = _pendingLoadUrl ?? _resolvedSession(watch: false).currentUrl;
     try {
       if (uri != null) {
-        await controller.loadRequest(uri);
+        await _loadUrl(uri);
       } else {
         await controller.reload();
       }
@@ -332,6 +362,15 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     }
   }
 
+  Future<T> _withLoading<T>(Future<T> Function() action) async {
+    setState(() => _resolving = true);
+    try {
+      return await LoadingOverlay.run(context, action);
+    } finally {
+      if (mounted) setState(() => _resolving = false);
+    }
+  }
+
   Future<void> _onResolvePage() async {
     final session = _resolvedSession(watch: false);
     session.currentUrl ??= _pendingLoadUrl;
@@ -339,7 +378,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
     try {
-      await LoadingOverlay.run(context, session.resolveThisPage);
+      await _withLoading(session.resolveThisPage);
       if (!mounted) {
         return;
       }
@@ -365,8 +404,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
     try {
-      await LoadingOverlay.run(context, session.refreshAuth);
-      if (!mounted) {
+      final page = session.currentUrl;
+      await _withLoading(session.refreshAuth);
+      if (!mounted || session.currentUrl != page) {
         return;
       }
       ref.read(browseResolveProvider.notifier).state = BrowseResolveArgs(
@@ -383,9 +423,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   void _showEngineError(EngineException e) {
     final message = presentEngineError(e);
     if (message != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -429,6 +468,12 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
         _pendingLoadUrl?.toString() ?? session.currentUrl?.toString();
     final controller = _controller;
     final batchSniffActive = _batchSniffActive;
+    final showView =
+        !Platform.isWindows ||
+        (TickerMode.of(context) &&
+            ModalRoute.isCurrentOf(context) != false &&
+            !_resolving);
+    _setFloatingVisibility(showView && _loadError == null);
     return PopScope(
       canPop: !batchSniffActive,
       onPopInvokedWithResult: (didPop, result) {
@@ -441,6 +486,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
           children: [
             BrowseChrome(
               url: address,
+              resolveEnabled:
+                  !_pageLoading && _loadError == null && !batchSniffActive,
               canGoBack: _canGoBack,
               canGoForward: _canGoForward,
               onSubmit: (uri) {
@@ -456,7 +503,10 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
               Material(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
@@ -477,7 +527,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
             Expanded(
               child: _loadError != null
                   ? BrowseLoadError(message: _loadError!, onRetry: _retryLoad)
-                  : controller == null
+                  : controller == null || !showView
                   ? const SizedBox.shrink()
                   : WebViewWidget(controller: controller),
             ),
@@ -515,7 +565,7 @@ class BrowseWizardPage extends ConsumerWidget {
         posterUrl: args.posterUrl,
         auth: args.auth,
         defaultQualityLabel: settings.defaultQualityLabel,
-        resolveQualities: (url) => repo.resolveQualities(url, opts: opts),
+        resolveHls: (url) => repo.resolveUrl(url, opts: opts),
         enqueueSingle: repo.enqueueSingle,
         enqueueEpisodes: repo.enqueueEpisodes,
         onEnqueue: (_) async {

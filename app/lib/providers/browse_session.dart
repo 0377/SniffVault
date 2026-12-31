@@ -58,6 +58,8 @@ class BrowseSession extends ChangeNotifier {
     _sniffDebounce?.cancel();
     _sniffDebounce = null;
     currentUrl = url;
+    auth = null;
+    outcome = null;
     _accumulator.onTopLevelNavigation();
     candidates = const [];
     notifyListeners();
@@ -76,6 +78,7 @@ class BrowseSession extends ChangeNotifier {
       return;
     }
     final cookieHeader = await cookies.cookieHeaderFor(url);
+    if (currentUrl != url) return;
     auth = DownloadAuth(cookies: cookieHeader, referer: url.toString());
     notifyListeners();
   }
@@ -86,7 +89,8 @@ class BrowseSession extends ChangeNotifier {
       return;
     }
     await refreshAuth();
-    outcome = await repo.resolveUrl(
+    if (currentUrl != url) return;
+    final result = await repo.resolveUrl(
       url.toString(),
       opts: ResolveOptions(
         cookies: auth?.cookies,
@@ -94,6 +98,8 @@ class BrowseSession extends ChangeNotifier {
         pageUrl: auth?.referer,
       ),
     );
+    if (currentUrl != url) return;
+    outcome = result;
     notifyListeners();
   }
 

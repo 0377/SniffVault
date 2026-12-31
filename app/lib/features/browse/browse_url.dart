@@ -15,7 +15,7 @@ String? browseUrlError(String raw) {
     return '非法地址';
   }
   final scheme = uri.scheme.toLowerCase();
-  if (scheme != 'http' && scheme != 'https') {
+  if (uri.host.isEmpty || (scheme != 'http' && scheme != 'https')) {
     return '非法地址';
   }
   return null;

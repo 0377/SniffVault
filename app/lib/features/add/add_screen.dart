@@ -70,7 +70,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
               outcome: result.outcome,
               posterUrl: result.posterUrl,
               defaultQualityLabel: settings.defaultQualityLabel,
-              resolveQualities: repo.resolveQualities,
+              resolveHls: repo.resolveUrl,
               enqueueSingle: repo.enqueueSingle,
               enqueueEpisodes: repo.enqueueEpisodes,
               onOpenBrowser: isTelevision
@@ -83,9 +83,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                 if (!mounted) return;
                 Navigator.of(context).pop();
                 if (!mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('已加入下载队列')));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('已加入下载队列')));
                 context.go('/tasks');
               },
             ),

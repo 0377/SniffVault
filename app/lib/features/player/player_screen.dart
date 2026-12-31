@@ -23,12 +23,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     with WidgetsBindingObserver {
   late final EngineRepository _repo;
   LocalPlayerController? _playerController;
-  StreamSubscription<Duration>? _positionSubscription;
-  StreamSubscription<Duration>? _durationSubscription;
-  Timer? _positionDebounce;
-  bool _hasSeekedToSavedPosition = false;
-  DateTime? _playbackStartedAt;
-  var _positionPersisted = false;
+  StreamSubscription<bool>? _playingSubscription;
+  late final PlaybackProgress _progress;
 
   @override
   void initState() {
@@ -44,28 +40,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       return;
     }
 
-    final controller = LocalPlayerController(episode.filePath);
+    _progress = PlaybackProgress(episode.positionMs);
+    final controller = LocalPlayerController(
+      episode.filePath,
+      episode.positionMs,
+    );
     _playerController = controller;
-    _playbackStartedAt = DateTime.now();
-
-    _durationSubscription = controller.player.stream.duration.listen((duration) {
-      if (!_hasSeekedToSavedPosition && duration.inMilliseconds > 0) {
-        _hasSeekedToSavedPosition = true;
-        final positionMs = episode.positionMs;
-        if (positionMs > 0) {
-          controller.seekTo(Duration(milliseconds: positionMs));
-        }
-        _durationSubscription?.cancel();
-        _durationSubscription = null;
-      }
-    });
-
-    _positionSubscription = controller.player.stream.position.listen((position) {
-      controller.lastPositionMs = position.inMilliseconds;
-      _positionDebounce?.cancel();
-      _positionDebounce = Timer(const Duration(seconds: 5), () {
-        controller.lastPositionMs = position.inMilliseconds;
-      });
+    _playingSubscription = controller.player.stream.playing.listen((playing) {
+      if (!playing && mounted) _persistPosition();
     });
   }
 
@@ -80,46 +62,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     return null;
   }
 
-  int _resolvedPositionMs(LocalPlayerController controller) {
-    controller.updateCachedPosition();
-    var positionMs = controller.lastPositionMs;
-    if (positionMs == 0 && _playbackStartedAt != null) {
-      final elapsed = DateTime.now().difference(_playbackStartedAt!).inMilliseconds;
-      if (elapsed > 0) {
-        final durationMs = controller.player.state.duration.inMilliseconds;
-        positionMs = durationMs > 0 ? elapsed.clamp(0, durationMs) : elapsed;
-      }
-    }
-    return positionMs;
-  }
-
-  void _persistPosition() {
-    if (_positionPersisted) {
-      return;
-    }
+  void _persistPosition({bool refresh = true}) {
     final controller = _playerController;
-    if (controller == null) {
-      return;
-    }
-    final positionMs = _resolvedPositionMs(controller);
-    controller.lastPositionMs = positionMs;
-    _repo.setEpisodePosition(
-      widget.episodeId,
+    if (controller == null) return;
+    _progress.save(controller.player.state.position.inMilliseconds, (
       positionMs,
-    );
-    _positionPersisted = true;
-    ref.invalidate(libraryProvider);
+    ) {
+      _repo.setEpisodePosition(widget.episodeId, positionMs);
+      if (refresh) ref.invalidate(libraryProvider);
+    });
   }
 
   void _handleBack() {
-    _persistPosition();
     if (mounted) {
       Navigator.of(context).pop();
     }
-  }
-
-  void _requestBack() {
-    _handleBack();
   }
 
   @override
@@ -132,15 +89,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _positionDebounce?.cancel();
-    _positionSubscription?.cancel();
-    _durationSubscription?.cancel();
-
+    _playingSubscription?.cancel();
     final controller = _playerController;
     if (controller != null) {
-      if (!_positionPersisted) {
-        _persistPosition();
-      }
+      _persistPosition(refresh: false);
       unawaited(controller.dispose());
     }
 
@@ -152,20 +104,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final controller = _playerController;
     if (controller == null) {
       return Scaffold(
-        appBar: AppBar(
-          leading: BackButton(onPressed: _requestBack),
-        ),
+        appBar: AppBar(leading: BackButton(onPressed: _handleBack)),
         body: const Center(child: Text('找不到分集')),
       );
     }
 
-    return     PopScope(
-      canPop: false,
+    return PopScope(
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop || _positionPersisted) {
-          return;
-        }
-        _handleBack();
+        if (didPop) _persistPosition();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -190,7 +136,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                     key: const Key('player_cast'),
                     icon: const Icon(Icons.cast, color: Colors.white),
                     tooltip: '投送到 TV',
-                    onPressed: () => requestCast(context, ref, widget.episodeId),
+                    onPressed: () =>
+                        requestCast(context, ref, widget.episodeId),
                   ),
                 ],
               ),

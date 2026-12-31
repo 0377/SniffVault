@@ -11,7 +11,10 @@ pub(crate) async fn fetch_playlist_or_page(
 ) -> Result<(StatusCode, String), EngineError> {
     let page_opts = PageFetchOptions {
         cookies: opts.cookies.clone(),
-        referer: opts.referer.clone(),
+        referer: opts
+            .referer
+            .clone()
+            .or_else(|| opts.page_url.clone().filter(|u| url::Url::parse(u).is_ok())),
     };
     http.get_page_text(url, &page_opts).await
 }

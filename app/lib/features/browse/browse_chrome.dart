@@ -55,6 +55,8 @@ class _BrowseChromeState extends State<BrowseChrome> {
     super.dispose();
   }
 
+  bool get _editingAddress => _urlController.text.trim() != (widget.url ?? '');
+
   bool get _canResolve {
     if (!widget.resolveEnabled) {
       return false;
@@ -87,54 +89,58 @@ class _BrowseChromeState extends State<BrowseChrome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: '后退',
-                onPressed: widget.canGoBack ? widget.onBack : null,
-                icon: const Icon(Icons.arrow_back),
-              ),
-              IconButton(
-                tooltip: '前进',
-                onPressed: widget.canGoForward ? widget.onForward : null,
-                icon: const Icon(Icons.arrow_forward),
-              ),
-              IconButton(
-                tooltip: '刷新',
-                onPressed: widget.onReload,
-                icon: const Icon(Icons.refresh),
-              ),
-              Expanded(
-                child: TextField(
-                  key: const Key('browse_url_field'),
-                  controller: _urlController,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.go,
-                  decoration: const InputDecoration(
-                    labelText: '地址',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: _submit,
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const Key('browse_resolve_page'),
-                onPressed: _canResolve ? widget.onResolvePage : null,
-                child: const Text('解析本页'),
-              ),
-            ],
-          ),
-        ),
-        if (_errorMessage != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(_errorMessage!, style: TextStyle(color: errorColor)),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: '后退',
+                  onPressed: widget.canGoBack ? widget.onBack : null,
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                IconButton(
+                  tooltip: '前进',
+                  onPressed: widget.canGoForward ? widget.onForward : null,
+                  icon: const Icon(Icons.arrow_forward),
+                ),
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: widget.onReload,
+                  icon: const Icon(Icons.refresh),
+                ),
+                Expanded(
+                  child: TextField(
+                    key: const Key('browse_url_field'),
+                    controller: _urlController,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.go,
+                    decoration: const InputDecoration(
+                      labelText: '地址',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() => _errorMessage = null),
+                    onSubmitted: _submit,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const Key('browse_resolve_page'),
+                  onPressed: _editingAddress
+                      ? () => _submit(_urlController.text)
+                      : _canResolve
+                      ? widget.onResolvePage
+                      : null,
+                  child: Text(_editingAddress ? '打开' : '解析本页'),
+                ),
+              ],
+            ),
           ),
+          if (_errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(_errorMessage!, style: TextStyle(color: errorColor)),
+            ),
         ],
       ),
     );

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_sniffing/app.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
 import 'package:video_sniffing/engine/native_bindings.dart';
 import 'package:video_sniffing/providers/engine_host_provider.dart';
@@ -39,6 +40,25 @@ void main() {
 
       await _launchApp(tester, testLabel: 'u6-browse');
       await _openBrowseAndLoad(tester, pageUrl);
+      if (Platform.isWindows) {
+        final nativeView = find.byType(WebViewWidget, skipOffstage: false);
+        expect(nativeView, findsOneWidget);
+        final original = tester
+            .widget<WebViewWidget>(nativeView)
+            .platform
+            .params
+            .controller;
+        await tester.tap(find.text('添加'));
+        await pumpEngineEvents(tester);
+        expect(find.byKey(const Key('add_url_field')), findsOneWidget);
+        expect(nativeView, findsNothing);
+        await tester.tap(find.text('浏览'));
+        await pumpEngineEvents(tester);
+        expect(
+          tester.widget<WebViewWidget>(nativeView).platform.params.controller,
+          same(original),
+        );
+      }
       await _tapResolvePage(tester);
       final showedDownload = await _waitUntil(
         tester,
@@ -46,6 +66,10 @@ void main() {
         timeout: const Duration(seconds: 30),
       );
       expect(showedDownload, isTrue, reason: 'U6: 解析本页后向导应出现「下载」（不要求嗅探列表有条目）');
+      if (Platform.isWindows) {
+        await tester.pumpAndSettle();
+        expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      }
       expect(find.text('下载'), findsWidgets);
     },
     timeout: const Timeout(Duration(minutes: 5)),

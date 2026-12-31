@@ -325,7 +325,7 @@ class FakeEngineRepository implements EngineRepository {
     lastResolveOpts = opts;
     return ResolveUrlResult(
       outcome: ResolveOutcomeSingle(
-        ResourceCandidate(id: '1', url: url, kind: MediaKind.mp4),
+        ResourceCandidate(id: '1', url: url, kind: url.endsWith('.m3u8') ? MediaKind.hls : MediaKind.mp4),
       ),
     );
   }

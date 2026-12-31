@@ -94,6 +94,18 @@ impl Engine {
         }
         settings::save(&self.settings_path, &settings)?;
         self.settings = settings;
+        if let Some(runtime) = &self.download {
+            let (ack, rx) = mpsc::channel();
+            runtime.send_command(DownloadCommand::Configure {
+                media_dir: self.media_dir(),
+                max_concurrency: self.settings.max_concurrency,
+                user_agent: self.settings.user_agent.clone(),
+                default_quality_label: self.settings.default_quality_label.clone(),
+                ack,
+            })?;
+            rx.recv()
+                .map_err(|_| EngineError::Message("worker configuration not applied".into()))?;
+        }
         Ok(())
     }
 

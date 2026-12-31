@@ -76,8 +76,15 @@ pub(crate) fn extract_episode_list(
         return None;
     }
 
+    static TITLE: OnceLock<Regex> = OnceLock::new();
+    let title = TITLE
+        .get_or_init(|| Regex::new(r"(?is)<title\b[^>]*>([^<]*)</title\s*>").unwrap())
+        .captures(html)
+        .and_then(|caps| caps.get(1))
+        .and_then(|m| crate::lan::safe_title(m.as_str()))
+        .unwrap_or(default_title);
     Some(EpisodeList {
-        title: default_title.to_string(),
+        title: title.to_string(),
         season: None,
         episodes,
     })

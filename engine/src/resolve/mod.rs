@@ -22,7 +22,9 @@ pub(crate) async fn resolve_url(
 ) -> Result<ResolveUrlResult, EngineError> {
     let page_url = opts.page_url.clone().or_else(|| Some(url.to_string()));
     let page_url_ref = page_url.as_deref();
-    let default_title = page_url_ref.unwrap_or(url);
+    let default_title = page_url_ref
+        .and_then(crate::lan::safe_title)
+        .unwrap_or_default();
 
     match classify_entry_url(url) {
         EntryKind::DirectMp4 => {

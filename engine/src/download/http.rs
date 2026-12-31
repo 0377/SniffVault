@@ -30,7 +30,7 @@ impl HttpClient {
     pub fn new(user_agent: Option<&str>) -> Result<Self, EngineError> {
         let mut builder = Client::builder()
             .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::limited(10));
+            .redirect(reqwest::redirect::Policy::none());
         if let Some(ua) = user_agent {
             builder = builder.user_agent(ua);
         }
@@ -54,19 +54,71 @@ impl HttpClient {
         self
     }
 
-    fn apply_client_auth(&self, mut request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        if let Some(cookies) = &self.cookies {
-            request = request.header(reqwest::header::COOKIE, cookies);
+    // All requests here are GET/HEAD. Rebuild each hop so credentials cannot
+    // survive a change of scheme, host or effective port.
+    async fn send_scoped(
+        &self,
+        builder: reqwest::RequestBuilder,
+        cookies: Option<&str>,
+        referer: Option<&str>,
+    ) -> Result<Response, EngineError> {
+        let template = builder.build()?;
+        let mut target = template.url().clone();
+        let origin = match referer {
+            Some(page) => url::Url::parse(page).ok().map(|url| url.origin()),
+            None => Some(target.origin()),
+        };
+        let mut allowed = true;
+        let mut headers = template.headers().clone();
+        for _ in 0..=10 {
+            if self.cancel.is_cancelled() {
+                return Err(EngineError::Message("download cancelled".into()));
+            }
+            allowed &= origin.as_ref() == Some(&target.origin());
+            // reqwest converts explicit URL userinfo to an Authorization header.
+            // Keep range requests intact but never copy credentials to another origin.
+            if target.origin() != template.url().origin() {
+                headers.remove(reqwest::header::AUTHORIZATION);
+            }
+            let mut request = self
+                .client
+                .request(template.method().clone(), target.clone())
+                .headers(headers.clone());
+            if allowed {
+                if let Some(value) = cookies {
+                    request = request.header(reqwest::header::COOKIE, value);
+                }
+                if let Some(value) = referer {
+                    request = request.header(reqwest::header::REFERER, value);
+                }
+            }
+            let response = request.send().await?;
+            if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                return Ok(response);
+            }
+            target = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|h| h.to_str().ok())
+                .and_then(|s| target.join(s).ok())
+                .filter(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                })
+                .ok_or_else(|| EngineError::Message("invalid redirect".into()))?;
         }
-        if let Some(referer) = &self.referer {
-            request = request.header(reqwest::header::REFERER, referer);
-        }
-        request
+        Err(EngineError::Message("too many redirects".into()))
+    }
+
+    async fn send_media(&self, request: reqwest::RequestBuilder) -> Result<Response, EngineError> {
+        self.send_scoped(request, self.cookies.as_deref(), self.referer.as_deref())
+            .await
     }
 
     pub async fn get_text(&self, url: &str) -> Result<String, EngineError> {
         let response = self
-            .execute_with_retry(|| self.apply_client_auth(self.client.get(url)).send())
+            .execute_with_retry(|| self.send_media(self.client.get(url)))
             .await?;
         Ok(response.text().await?)
     }
@@ -76,24 +128,20 @@ impl HttpClient {
         url: &str,
         opts: &PageFetchOptions,
     ) -> Result<(StatusCode, String), EngineError> {
-        let url = url.to_string();
-        let cookies = opts.cookies.clone();
-        let referer = opts.referer.clone();
         let mut attempts = 0u32;
         loop {
             if self.cancel.is_cancelled() {
                 return Err(EngineError::Message("download cancelled".into()));
             }
 
-            let mut request = self.client.get(&url);
-            if let Some(cookies) = &cookies {
-                request = request.header(reqwest::header::COOKIE, cookies);
-            }
-            if let Some(referer) = &referer {
-                request = request.header(reqwest::header::REFERER, referer);
-            }
-
-            match request.send().await {
+            match self
+                .send_scoped(
+                    self.client.get(url),
+                    opts.cookies.as_deref(),
+                    opts.referer.as_deref(),
+                )
+                .await
+            {
                 Ok(response) => {
                     let status = response.status();
                     if status.is_server_error() {
@@ -115,8 +163,7 @@ impl HttpClient {
                     })?;
                     return Ok((status, text));
                 }
-                Err(err) => {
-                    let engine_err = EngineError::from(err);
+                Err(engine_err) => {
                     if is_retryable(&engine_err) {
                         attempts += 1;
                         if attempts >= MAX_ATTEMPTS {
@@ -133,7 +180,7 @@ impl HttpClient {
 
     pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, EngineError> {
         let response = self
-            .execute_with_retry(|| self.apply_client_auth(self.client.get(url)).send())
+            .execute_with_retry(|| self.send_media(self.client.get(url)))
             .await?;
         Ok(response.bytes().await?.to_vec())
     }
@@ -150,9 +197,11 @@ impl HttpClient {
         };
         let response = self
             .execute_with_retry(|| {
-                self.apply_client_auth(self.client.get(url))
-                    .header(reqwest::header::RANGE, range_value.clone())
-                    .send()
+                self.send_media(
+                    self.client
+                        .get(url)
+                        .header(reqwest::header::RANGE, range_value.clone()),
+                )
             })
             .await?;
         Ok(response.bytes().await?.to_vec())
@@ -163,7 +212,7 @@ impl HttpClient {
         url: &str,
     ) -> Result<(Option<u64>, bool), EngineError> {
         let response = self
-            .execute_with_retry(|| self.apply_client_auth(self.client.head(url)).send())
+            .execute_with_retry(|| self.send_media(self.client.head(url)))
             .await?;
         let size = response
             .headers()
@@ -179,7 +228,7 @@ impl HttpClient {
     }
 
     pub(crate) async fn get_stream(&self, url: &str) -> Result<Response, EngineError> {
-        self.execute_with_retry(|| self.apply_client_auth(self.client.get(url)).send())
+        self.execute_with_retry(|| self.send_media(self.client.get(url)))
             .await
     }
 
@@ -190,9 +239,11 @@ impl HttpClient {
     ) -> Result<Response, EngineError> {
         let range_value = format!("bytes={start}-");
         self.execute_with_retry(|| {
-            self.apply_client_auth(self.client.get(url))
-                .header(reqwest::header::RANGE, range_value.clone())
-                .send()
+            self.send_media(
+                self.client
+                    .get(url)
+                    .header(reqwest::header::RANGE, range_value.clone()),
+            )
         })
         .await
     }
@@ -200,7 +251,7 @@ impl HttpClient {
     async fn execute_with_retry<F, Fut>(&self, mut send: F) -> Result<Response, EngineError>
     where
         F: FnMut() -> Fut,
-        Fut: std::future::Future<Output = Result<Response, reqwest::Error>>,
+        Fut: std::future::Future<Output = Result<Response, EngineError>>,
     {
         let mut attempts = 0u32;
         loop {
@@ -224,8 +275,7 @@ impl HttpClient {
                     }
                     return Ok(response);
                 }
-                Err(err) => {
-                    let engine_err = EngineError::from(err);
+                Err(engine_err) => {
                     if is_retryable(&engine_err) {
                         attempts += 1;
                         if attempts >= MAX_ATTEMPTS {
@@ -614,13 +664,13 @@ mod tests {
                 &format!("{base_url}/referer"),
                 &PageFetchOptions {
                     cookies: None,
-                    referer: Some("http://ref.example/page".into()),
+                    referer: Some(format!("{base_url}/page")),
                 },
             )
             .await
             .unwrap();
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, "http://ref.example/page");
+        assert_eq!(body, format!("{base_url}/page"));
     }
 
     #[tokio::test]
@@ -663,7 +713,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(err, EngineError::Http(_)));
+        assert_eq!(err.to_string(), "too many redirects");
     }
 
     #[tokio::test]
@@ -706,13 +756,55 @@ mod tests {
     #[tokio::test]
     async fn get_stream_sends_client_auth() {
         let (base_url, _guard) = spawn_server(Router::new().route("/v", get(cookie_handler))).await;
-        let client = HttpClient::new(None).unwrap().with_auth(
-            Some("sid=ok".into()),
-            Some("http://ref.example/page".into()),
-        );
+        let client = HttpClient::new(None)
+            .unwrap()
+            .with_auth(Some("sid=ok".into()), Some(format!("{base_url}/page")));
         let response = client.get_stream(&format!("{base_url}/v")).await.unwrap();
         let body = response.text().await.unwrap();
         assert_eq!(body, "sid=ok");
+    }
+
+    #[tokio::test]
+    async fn credentials_follow_only_the_page_origin() {
+        async fn echo(h: HeaderMap) -> String {
+            if h.contains_key("authorization") {
+                return "unexpected credentials".into();
+            }
+            format!("{}:{}", h.contains_key("cookie"), h.contains_key("referer"))
+        }
+        let (target, _target_guard) = spawn_server(Router::new().route("/v", get(echo))).await;
+        let dest = format!("{target}/v");
+        let redirect = dest.clone();
+        let (page, _page_guard) = spawn_server(Router::new().route("/v", get(echo)).route(
+            "/go",
+            get(move || async move { axum::response::Redirect::temporary(&redirect) }),
+        ))
+        .await;
+        let url = format!("{page}/go").replace("http://", "http://fixture:example@");
+        let clean = HttpClient::new(None).unwrap();
+        assert_eq!(clean.get_text(&url).await.unwrap(), "false:false");
+        let cookies = Some("sid=test".to_string());
+        let referer = Some(format!("{page}/index?token=test"));
+        let client = HttpClient::new(None)
+            .unwrap()
+            .with_auth(cookies.clone(), referer.clone());
+        assert_eq!(
+            client.get_text(&format!("{page}/v")).await.unwrap(),
+            "true:true"
+        );
+        assert_eq!(client.get_text(&dest).await.unwrap(), "false:false");
+        assert_eq!(
+            client.get_text(&format!("{page}/go")).await.unwrap(),
+            "false:false"
+        );
+        assert_eq!(
+            client
+                .get_page_text(&dest, &PageFetchOptions { cookies, referer })
+                .await
+                .unwrap()
+                .1,
+            "false:false"
+        );
     }
 
     #[tokio::test]

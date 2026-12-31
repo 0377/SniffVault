@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -361,6 +363,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   });
 
+  testWidgets(
+    'floating view is detached when its branch is hidden and keeps its controller',
+    (tester) async {
+      final session = BrowseSession(
+        repo: FakeEngineRepository(),
+        cookies: FakeCookieExporter(null),
+      );
+      final active = ValueNotifier(true);
+      addTearDown(active.dispose);
+      final router = GoRouter(
+        initialLocation: '/browse',
+        routes: [
+          GoRoute(
+            path: '/browse',
+            builder: (_, _) => ValueListenableBuilder<bool>(
+              valueListenable: active,
+              builder: (_, enabled, child) =>
+                  TickerMode(enabled: enabled, child: child!),
+              child: BrowseScreen(session: session),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(child: MaterialApp.router(routerConfig: router)),
+      );
+      await tester.pumpAndSettle();
+      final platform = WebViewPlatform.instance! as FakeWebViewPlatform;
+      final controller = platform.lastController;
+      expect(find.byType(WebViewWidget), findsOneWidget);
+      active.value = false;
+      await tester.pump();
+      expect(find.byType(WebViewWidget, skipOffstage: false), findsNothing);
+      active.value = true;
+      await tester.pumpAndSettle();
+      expect(find.byType(WebViewWidget), findsOneWidget);
+      expect(platform.lastController, same(controller));
+    },
+    skip: !Platform.isWindows,
+  );
+
   testWidgets('BrowseScreen watches browseSessionProvider candidates', (
     tester,
   ) async {
@@ -452,9 +495,9 @@ void main() {
 
     expect(find.text('下载'), findsOneWidget);
     expect(find.text('确认下载'), findsOneWidget);
-    expect(fake.lastResolveQualitiesOpts?.cookies, 'sid=ok');
-    expect(fake.lastResolveQualitiesOpts?.referer, 'http://x/page');
-    expect(fake.lastResolveQualitiesOpts?.pageUrl, 'http://x/page');
+    expect(fake.lastResolveOpts?.cookies, 'sid=ok');
+    expect(fake.lastResolveOpts?.referer, 'http://x/page');
+    expect(fake.lastResolveOpts?.pageUrl, 'http://x/page');
 
     await tester.tap(find.text('下载'));
     await tester.pumpAndSettle();

@@ -37,6 +37,7 @@ struct WorkerHandles {
     hls_states: HlsStatesMap,
 }
 
+#[derive(Clone)]
 pub struct WorkerConfig {
     pub data_dir: PathBuf,
     pub media_dir: PathBuf,
@@ -125,10 +126,25 @@ fn worker_update_progress(
 }
 
 pub enum DownloadCommand {
-    Pause { task_id: String },
-    Resume { task_id: String },
-    Cancel { task_id: String },
-    Stop { ack: mpsc::Sender<()> },
+    Configure {
+        media_dir: PathBuf,
+        max_concurrency: u32,
+        user_agent: Option<String>,
+        default_quality_label: Option<String>,
+        ack: mpsc::Sender<()>,
+    },
+    Pause {
+        task_id: String,
+    },
+    Resume {
+        task_id: String,
+    },
+    Cancel {
+        task_id: String,
+    },
+    Stop {
+        ack: mpsc::Sender<()>,
+    },
 }
 
 enum TaskRunOutcome {
@@ -139,7 +155,7 @@ enum TaskRunOutcome {
 }
 
 pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCommand>) {
-    let config = Arc::new(config);
+    let mut config = Arc::new(config);
     let scheduler = Arc::new(tokio::sync::Mutex::new(Scheduler::new(
         config.max_concurrency,
     )));
@@ -154,6 +170,22 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
     loop {
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
+                DownloadCommand::Configure {
+                    media_dir,
+                    max_concurrency,
+                    user_agent,
+                    default_quality_label,
+                    ack,
+                } => {
+                    // Running tasks retain their own snapshot until they finish.
+                    let next = Arc::make_mut(&mut config);
+                    next.media_dir = media_dir;
+                    next.user_agent = user_agent;
+                    next.default_quality_label = default_quality_label;
+                    next.max_concurrency = max_concurrency;
+                    scheduler.lock().await.set_max_concurrency(max_concurrency);
+                    let _ = ack.send(());
+                }
                 DownloadCommand::Pause { task_id } => {
                     let tasks_path = config.data_dir.join("tasks.db");
                     if let Ok(store) = TaskStore::open(&tasks_path) {
@@ -369,6 +401,13 @@ async fn handle_outcome(
 
         if let Some(parent_id) = &task.parent_id {
             let _ = store.sync_parent_status(parent_id);
+        }
+        // complete_download and mark_failed update SQLite directly. Publish
+        // after parent synchronization so both lists see the final state.
+        if let Ok(current) = store.get(&task.id) {
+            if matches!(current.status, TaskStatus::Completed | TaskStatus::Failed) {
+                emit_task_event(config, TaskEventKind::TaskUpdated, Some(current));
+            }
         }
     }
 

@@ -4,23 +4,33 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 class LocalPlayerController {
-  LocalPlayerController(String filePath) : player = Player() {
+  LocalPlayerController(String filePath, int positionMs) : player = Player() {
     controller = VideoController(player);
-    unawaited(player.open(Media(filePath), play: true));
+    unawaited(
+      player.open(
+        Media(
+          filePath,
+          start: positionMs > 0 ? Duration(milliseconds: positionMs) : null,
+        ),
+        play: true,
+      ),
+    );
   }
 
   final Player player;
   late final VideoController controller;
-  int lastPositionMs = 0;
 
-  Future<void> seekTo(Duration position) => player.seek(position);
+  Future<void> dispose() => player.dispose();
+}
 
-  void updateCachedPosition() {
-    lastPositionMs = player.state.position.inMilliseconds;
-  }
+class PlaybackProgress {
+  PlaybackProgress(this._lastSavedMs);
+  int _lastSavedMs;
 
-  Future<void> dispose() async {
-    updateCachedPosition();
-    await player.dispose();
+  void save(int positionMs, void Function(int) persist) {
+    // A newly opened or failed player can report zero before the resume seek.
+    if (positionMs <= 0 || positionMs == _lastSavedMs) return;
+    persist(positionMs);
+    _lastSavedMs = positionMs;
   }
 }

@@ -17,6 +17,7 @@ pub use registry::{
     discover_receivers, parse_service_instance, register_receiver, unregister,
     ReceiverRegistration, SNIFFVAULT_SERVICE_TYPE,
 };
+pub(crate) use sanitize::safe_title;
 pub use sanitize::sanitize_episode;
 pub use sender_http::{GetEpisodeFn, SenderHttp, SenderState};
 pub use service::{LanService, LanTestConfig};
