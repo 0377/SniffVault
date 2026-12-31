@@ -61,7 +61,7 @@ class ParentTaskGroup extends ConsumerWidget {
             ? null
             : ref.watch(
                 shelfProvider.select(
-                  (s) => s.valueOrNull?.byId[task.libraryItemId]?.posterPath,
+                  (s) => s.value?.byId[task.libraryItemId]?.posterPath,
                 ),
               );
         return TaskTile(
@@ -95,7 +95,7 @@ class ParentTaskGroup extends ConsumerWidget {
         children: [
           Text(subtitle),
           if (needsSniffCount > 0 &&
-              ref.watch(isTelevisionProvider).valueOrNull != true)
+              ref.watch(isTelevisionProvider).value != true)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(

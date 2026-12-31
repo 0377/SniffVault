@@ -10,7 +10,7 @@
 
 新下载文件名包含任务 ID，已有缓存不搬移。删除条目、分集和合并清理时保留其他记录仍使用的文件。更换下载地址仅限 HTTP(S)，协议、主机或有效端口改变后不会复用原 Cookie 和 Referer。如需重新登录，请从内置浏览器重新入队。
 
-内置浏览器在页面加载完成后也会检查已有的 video 和 source 标签，补上脚本注入之前已加载的视频候选。
+内置浏览器会检查主页面和同源 iframe 中已有的视频，并持续监听新播放器、切换清晰度时的换源和嵌套框架加载。需要点击播放的页面，请先启动播放器再查看「嗅探候选」。浏览器禁止访问的跨域框架不会被扫描。
 
 Rust 调用方使用 Engine 写入领域数据。存储和下载内部测试已移到 engine/tests/internal，通过 cargo test --manifest-path engine/Cargo.toml --lib 执行。详见[规格](docs/superpowers/specs/2026-12-31-stability-design.md)和[实施计划](docs/superpowers/plans/2026-12-31-stability.md)。
 

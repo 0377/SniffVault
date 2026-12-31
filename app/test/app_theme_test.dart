@@ -15,6 +15,33 @@ void main() {
     expect(AppTheme.dark.colorScheme.surface, AppColors.brandNight);
   });
 
+  testWidgets('engine startup waits for manual retry after an exception', (
+    t,
+  ) async {
+    var attempts = 0;
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          engineHostProvider.overrideWith((ref) async {
+            if (++attempts == 1) throw Exception('storage unavailable');
+            final host = FakeReadyEngineHost();
+            ref.onDispose(host.dispose);
+            return host;
+          }),
+          engineRepositoryProvider.overrideWithValue(FakeEngineRepository()),
+        ],
+        child: const VideoSniffingApp(),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 1));
+    expect(attempts, 1);
+    await t.tap(find.text('重试'));
+    await t.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('我的片库'), findsOneWidget);
+  });
+
   for (final fail in [false, true]) {
     testWidgets(
       'dark surfaces survive a light system during startup and ${fail ? "failure" : "library navigation"}',

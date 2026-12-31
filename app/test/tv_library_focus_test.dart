@@ -47,7 +47,7 @@ void main() {
       ProviderScope(
         overrides: [
           shelfProvider.overrideWith((ref) async {
-            if (++attempt == 1) throw StateError('unavailable');
+            if (++attempt == 1) throw Exception('unavailable');
             return Shelf([], {}, {});
           }),
         ],
@@ -56,6 +56,8 @@ void main() {
     );
     expect(find.textContaining('片库为空'), findsNothing);
     await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 1));
+    expect(attempt, 1);
     expect(find.text('重新加载片库'), findsOneWidget);
     await t.tap(find.text('重新加载片库'));
     await t.pumpAndSettle();

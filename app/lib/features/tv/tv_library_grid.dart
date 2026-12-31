@@ -16,7 +16,7 @@ class TvLibraryGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(shelfProvider);
-    final shelf = state.valueOrNull;
+    final shelf = state.value;
     if (shelf == null && state.hasError) {
       return Scaffold(
         body: Center(

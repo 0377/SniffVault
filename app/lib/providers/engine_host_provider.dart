@@ -21,7 +21,7 @@ final engineHostProvider = FutureProvider<EngineHost>((ref) async {
   }
 
   return host;
-});
+}, retry: (_, _) => null);
 
 final engineRepositoryProvider = Provider<EngineRepository>((ref) {
   final host = ref.watch(engineHostProvider).requireValue;

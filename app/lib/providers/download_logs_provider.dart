@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:video_sniffing/engine/models/download_log_entry.dart';
 
 const maxDownloadLogEntries = 200;
@@ -22,5 +22,5 @@ class DownloadLogsNotifier extends StateNotifier<List<DownloadLogEntry>> {
 
 final downloadLogsProvider =
     StateNotifierProvider<DownloadLogsNotifier, List<DownloadLogEntry>>(
-  (ref) => DownloadLogsNotifier(),
-);
+      (ref) => DownloadLogsNotifier(),
+    );

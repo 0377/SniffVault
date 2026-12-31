@@ -319,7 +319,7 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
   await _tapFilledButton(tester, '播放');
   await _pumpUntilCondition(
     tester,
-    () => find.byIcon(Icons.arrow_back).evaluate().isNotEmpty,
+    () => find.byType(Video).evaluate().isNotEmpty,
     timeout: const Duration(seconds: 15),
   );
   final player = tester

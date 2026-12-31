@@ -37,7 +37,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   key: state.pageKey,
                   child: Consumer(
                     builder: (context, ref, _) =>
-                        ref.watch(isTelevisionProvider).valueOrNull == true
+                        ref.watch(isTelevisionProvider).value == true
                         ? const TvLibraryGrid()
                         : const _LibraryBackdrop(),
                   ),

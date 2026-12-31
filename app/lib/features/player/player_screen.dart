@@ -186,7 +186,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         ),
       );
     }
-    final tv = ref.watch(isTelevisionProvider).valueOrNull == true;
+    final tv = ref.watch(isTelevisionProvider).value == true;
     final item = shelf.byId[ep.itemId]!;
     final episodes = shelf.episodes[ep.itemId]!;
     return PopScope(

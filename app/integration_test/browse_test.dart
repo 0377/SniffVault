@@ -9,6 +9,7 @@ import 'package:video_sniffing/app.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
 import 'package:video_sniffing/engine/native_bindings.dart';
+import 'package:video_sniffing/providers/browse_session.dart';
 import 'package:video_sniffing/providers/engine_host_provider.dart';
 import 'package:video_sniffing/providers/webview_bootstrap_provider.dart';
 
@@ -107,6 +108,88 @@ void main() {
   );
 
   testWidgets(
+    'U7b dynamic video and same-origin frames follow source and document changes',
+    (tester) async {
+      final foreign = await _startBrowseFixtureServer();
+      addTearDown(() => foreign.close(force: true));
+      final server = await _startBrowseFixtureServer(foreignPort: foreign.port);
+      addTearDown(() => server.close(force: true));
+      final origin = 'http://127.0.0.1:${server.port}';
+      await _launchApp(tester, testLabel: 'frames');
+      await _openBrowseAndLoad(tester, '$origin/frames.html');
+      final view = find.byType(WebViewWidget, skipOffstage: false);
+      final controller = tester
+          .widget<WebViewWidget>(view)
+          .platform
+          .params
+          .controller;
+      final session = ProviderScope.containerOf(
+        tester.element(view),
+        listen: false,
+      ).read(browseSessionProvider);
+      Set<String> urls() => session.candidates.map((c) => c.url).toSet();
+      // Wait for the real page-finished hook before modifying any document.
+      expect(
+        await _waitUntil(tester, () => urls().contains('$origin/ready.mp4')),
+        isTrue,
+      );
+      await controller.runJavaScript(r"""
+        (() => {
+          const box = document.createElement('div');
+          box.innerHTML = '<video preload="none"><source src="late.mp4"></video>';
+          document.body.append(box);
+          const child = document.querySelector('#player').contentDocument;
+          const invalid = child.createElement('video');
+          invalid.src = 'blob:https://example.org/not-a-file.mp4';
+          child.body.append(invalid);
+          child.querySelector('source').setAttribute('src', 'changed.mp4?key=A%2FB&n=2');
+          const video = child.createElement('video');
+          video.preload = 'none';
+          child.body.append(video);
+          video.src = 'live.mp4';
+          child.defaultView.fetch('list.m3u8?quality=hd');
+          const xhr = new child.defaultView.XMLHttpRequest();
+          xhr.open('GET', 'xhr.m3u8');
+          xhr.send();
+          const frame = child.createElement('iframe');
+          frame.src = 'nested.html';
+          child.body.append(frame);
+        })()
+      """);
+      final expected = {
+        '$origin/ready.mp4',
+        '$origin/late.mp4',
+        '$origin/player/initial.mp4',
+        '$origin/player/early.m3u8?variant=1',
+        '$origin/player/changed.mp4?key=A%2FB&n=2',
+        '$origin/player/live.mp4',
+        '$origin/player/list.m3u8?quality=hd',
+        '$origin/player/xhr.m3u8',
+        '$origin/player/nested.mp4',
+      };
+      await _waitUntil(tester, () => urls().containsAll(expected));
+      expect(urls(), expected);
+      await controller.runJavaScript(r"""
+        document.querySelector('#player').src = '/player/reloaded.html';
+        document.querySelector('div source').src = '/replacement.mp4';
+      """);
+      expected.addAll({
+        '$origin/player/reloaded.mp4',
+        '$origin/replacement.mp4',
+      });
+      await _waitUntil(tester, () => urls().containsAll(expected));
+      expect(urls(), expected);
+      expect(session.currentUrl.toString(), '$origin/frames.html');
+      expect(
+        session.sniffEvents.where((e) => e.url.endsWith('/live.mp4')),
+        hasLength(1),
+      );
+    },
+    skip: _skipBrowse,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets(
     'U6w cookie-backed parse is required on Windows',
     (tester) async {
       if (_skipBrowse) {
@@ -161,6 +244,7 @@ final Finder _downloadButtonFinder = find.ancestor(
 
 Future<HttpServer> _startBrowseFixtureServer({
   VoidCallback? onAuthenticatedPage,
+  int? foreignPort,
 }) async {
   final bytes = playableMp4Bytes();
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -169,6 +253,34 @@ Future<HttpServer> _startBrowseFixtureServer({
   server.listen((request) async {
     final path = request.uri.path;
     final clip = 'http://127.0.0.1:${server.port}/clip.mp4';
+
+    if (path == '/frames.html' || path.startsWith('/player/')) {
+      request.response.headers.contentType = ContentType.html;
+      request.response.write(switch (path) {
+        '/frames.html' =>
+          '''
+          <video preload="none" src="ready.mp4"></video>
+          <iframe src="http://127.0.0.1:$foreignPort/player/foreign.html"></iframe>
+          <iframe id="player" src="/player/initial.html"></iframe>
+        ''',
+        '/player/initial.html' =>
+          '''
+          <video preload="none"><source src="initial.mp4"></video>
+          <script type="module">
+            await fetch('early.m3u8?variant=1');
+          </script>
+        ''',
+        '/player/foreign.html' =>
+          '<video preload="none" src="foreign.mp4"></video>',
+        '/player/nested.html' =>
+          '<video preload="none" src="nested.mp4"></video>',
+        '/player/reloaded.html' =>
+          '<video preload="none" src="reloaded.mp4"></video>',
+        _ => '',
+      });
+      await request.response.close();
+      return;
+    }
 
     if (path == '/page.html') {
       request.response.headers.contentType = ContentType.html;

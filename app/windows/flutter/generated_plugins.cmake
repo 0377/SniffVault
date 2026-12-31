@@ -6,7 +6,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links
   fullscreen_window
   media_kit_libs_windows_video
-  volume_controller
   media_kit_video
   webview_sniff
   webview_win_floating

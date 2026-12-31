@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
 import 'package:video_sniffing/engine/models/cast_types.dart';
 import 'package:video_sniffing/providers/engine_host_provider.dart';
 import 'package:video_sniffing/ui/error_presenter.dart';
 
-final activeCastRequestProvider = StateProvider<CastPlayRequest?>((ref) => null);
+final activeCastRequestProvider = StateProvider<CastPlayRequest?>(
+  (ref) => null,
+);
 
 const emptyPeersMessage = '未找到电视，请确认电视已开启局域网投送';
 
@@ -20,7 +23,9 @@ List<LanPeer> sortPeersForDisplay(List<LanPeer> peers) {
   return sorted;
 }
 
-final discoveredPeersProvider = FutureProvider.autoDispose<List<LanPeer>>((ref) async {
+final discoveredPeersProvider = FutureProvider.autoDispose<List<LanPeer>>((
+  ref,
+) async {
   final peers = ref.read(engineRepositoryProvider).discoverPeers();
   return sortPeersForDisplay(peers);
 });

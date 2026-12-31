@@ -36,7 +36,7 @@ class _DetailState extends ConsumerState<LibraryDetailScreen> {
   Widget build(BuildContext context) {
     final items = ref.watch(libraryProvider);
     final result = ref.watch(shelfProvider);
-    final data = result.valueOrNull;
+    final data = result.value;
     if (data == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -61,7 +61,7 @@ class _DetailState extends ConsumerState<LibraryDetailScreen> {
     final current = data.current[item.id];
     final ep = current ?? episodes.firstOrNull;
     final series = item.kind == LibraryItemKind.series;
-    final tv = ref.watch(isTelevisionProvider).valueOrNull == true;
+    final tv = ref.watch(isTelevisionProvider).value == true;
     final wide = context.desktop;
     final bg = context.colors.surface;
     final margin = wide ? Cinema.gutter : 20.0;

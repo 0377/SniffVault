@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:video_sniffing/engine/models/download_task.dart';
 import 'package:video_sniffing/providers/engine_host_provider.dart';
 
@@ -23,7 +24,7 @@ final tasksProvider = Provider<List<DownloadTask>>((ref) {
   ref.watch(engineHostProvider);
   final repo = ref.watch(engineRepositoryProvider);
   if (repo is EngineHostRepository) {
-    return ref.watch(taskSnapshotProvider).valueOrNull ?? const [];
+    return ref.watch(taskSnapshotProvider).value ?? const [];
   }
   return repo.listTasks();
 });

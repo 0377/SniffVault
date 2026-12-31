@@ -34,7 +34,7 @@ INSERT INTO download_tasks (
 );
 ''');
       } finally {
-        db.dispose();
+        db.close();
       }
 
       host.retryTask(taskId, newUrl: 'https://new.example/good.mp4');
@@ -52,7 +52,7 @@ INSERT INTO download_tasks (
         );
         expect(checkpoint.first.columnAt(0), isNull);
       } finally {
-        db2.dispose();
+        db2.close();
       }
     } finally {
       host.dispose();

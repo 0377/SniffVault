@@ -235,7 +235,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget build(BuildContext context) {
     final wide = context.desktop;
     final async = ref.watch(shelfProvider);
-    final data = async.valueOrNull;
+    final data = async.value;
     if (data == null) {
       return Scaffold(
         body: SafeArea(

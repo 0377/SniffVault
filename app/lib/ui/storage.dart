@@ -82,7 +82,7 @@ class StorageMeter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final result = ref.watch(volumeProvider);
-    final v = result.valueOrNull;
+    final v = result.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

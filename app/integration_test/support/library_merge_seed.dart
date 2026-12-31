@@ -42,7 +42,7 @@ INSERT INTO library_episodes (id, item_id, idx, title, file_path, duration_ms, p
     db.execute('ROLLBACK');
     rethrow;
   } finally {
-    db.dispose();
+    db.close();
   }
 
   return (_sourceItemId, _targetItemId);

@@ -62,7 +62,7 @@ final shelfProvider = FutureProvider<Shelf>((ref) {
       i.id: repo.listEpisodes(i.id).toList()
         ..sort((a, b) => a.index.compareTo(b.index)),
   }, {});
-});
+}, retry: (_, _) => null);
 final libraryProvider = Provider<List<LibraryItem>>(
-  (ref) => ref.watch(shelfProvider).valueOrNull?.items ?? const [],
+  (ref) => ref.watch(shelfProvider).value?.items ?? const [],
 );
