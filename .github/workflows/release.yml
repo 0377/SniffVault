@@ -96,7 +96,9 @@ jobs:
         with:
           channel: stable
 
-      - run: bash engine/scripts/fetch_ffmpeg.sh
+      - name: Fetch bundled ffmpeg for Windows
+        shell: bash
+        run: bash engine/scripts/fetch_ffmpeg.sh
 
       - run: git ls-files --error-unmatch engine/ffi/Cargo.toml
 

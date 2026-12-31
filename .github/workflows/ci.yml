@@ -58,6 +58,7 @@ jobs:
           channel: stable
 
       - name: Fetch bundled ffmpeg for HLS tests
+        shell: bash
         run: bash engine/scripts/fetch_ffmpeg.sh
 
       - name: Verify Rust FFI symlink

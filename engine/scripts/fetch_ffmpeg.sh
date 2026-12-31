@@ -171,7 +171,7 @@ PY
 }
 
 download_btbn() {
-  local asset archive_name tmpdir extract_root src_bin
+  local asset archive_name tmpdir src_bin
   case "${os}-${arch}" in
     linux-x86_64)
       asset="ffmpeg-master-latest-linux64-gpl.tar.xz"
@@ -208,19 +208,30 @@ download_btbn() {
         rm -rf "${tmpdir}"
         return 1
       fi
+      src_bin="$(find "${tmpdir}" -type f -name "${binary_name}" -print -quit)"
       ;;
     *.zip)
+      src_bin="${tmpdir}/${binary_name}"
       if command -v unzip >/dev/null 2>&1 &&
-         unzip -q "${tmpdir}/${archive_name}" -d "${tmpdir}"; then
+         unzip -qjo "${tmpdir}/${archive_name}" '*/bin/ffmpeg.exe' -d "${tmpdir}"; then
         :
       elif command -v powershell.exe >/dev/null 2>&1; then
-        # PowerShell cannot resolve Git Bash /tmp paths embedded in -Command.
+        # Git Bash paths need conversion. Avoid Expand-Archive, whose module can
+        # require .NET overloads unavailable in Windows PowerShell on hosted CI.
         local win_tmpdir
         if ! win_tmpdir="$(cygpath -aw "${tmpdir}")" ||
            ! FFMPEG_ZIP_DIR="${win_tmpdir}" powershell.exe -NoProfile -NonInteractive -Command '
              $ErrorActionPreference = "Stop"
-             $archive = Join-Path $env:FFMPEG_ZIP_DIR "ffmpeg.zip"
-             Expand-Archive -LiteralPath $archive -DestinationPath $env:FFMPEG_ZIP_DIR -Force
+             Add-Type -AssemblyName System.IO.Compression.FileSystem
+             $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $env:FFMPEG_ZIP_DIR "ffmpeg.zip"))
+             try {
+               $bins = @($archive.Entries | Where-Object { $_.FullName -match "(^|[/\\])bin[/\\]ffmpeg\.exe$" })
+               if ($bins.Count -ne 1 -or $bins[0].Length -eq 0) { throw "Expected a single non-empty bin/ffmpeg.exe" }
+               $output = Join-Path $env:FFMPEG_ZIP_DIR "ffmpeg.exe"
+               [IO.Compression.ZipFileExtensions]::ExtractToFile($bins[0], $output, $true)
+             } finally {
+               $archive.Dispose()
+             }
            '; then
           rm -rf "${tmpdir}"
           return 1
@@ -233,12 +244,7 @@ download_btbn() {
       ;;
   esac
 
-  extract_root="$(find "${tmpdir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-  src_bin="${extract_root}/bin/${binary_name}"
-  if [[ ! -f "${src_bin}" ]]; then
-    src_bin="$(find "${tmpdir}" -type f -name "${binary_name}" | head -n 1)"
-  fi
-  if [[ -z "${src_bin}" || ! -f "${src_bin}" ]]; then
+  if [[ -z "${src_bin}" || ! -s "${src_bin}" ]]; then
     echo "在 ${asset} 中未找到 ${binary_name}" >&2
     rm -rf "${tmpdir}"
     return 1
