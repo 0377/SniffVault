@@ -1,0 +1,530 @@
+{
+  "baseline": {
+    "scroll": {
+      "name": "scroll",
+      "cadence": {
+        "seconds": 7.8125,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 625,
+        "gapsOver1.5Periods": 1
+      },
+      "budgetMiss": 0,
+      "rss": 200232960,
+      "frames": 232,
+      "ui": {
+        "p50": 3.107,
+        "p95": 5.82,
+        "over16": 0,
+        "over8": 1
+      },
+      "raster": {
+        "p50": 6.374,
+        "p95": 7.162,
+        "over16": 0,
+        "over8": 0
+      }
+    },
+    "navigation": {
+      "name": "navigation",
+      "cadence": {
+        "seconds": 14.03125,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 62.5,
+        "maxMs": 93.75,
+        "gapsOver1.5Periods": 30
+      },
+      "budgetMiss": 0,
+      "rss": 199790592,
+      "frames": 412,
+      "ui": {
+        "p50": 0.62,
+        "p95": 4.146,
+        "over16": 0,
+        "over8": 10
+      },
+      "raster": {
+        "p50": 7.86,
+        "p95": 8.966,
+        "over16": 0,
+        "over8": 151
+      }
+    },
+    "phases": {
+      "tasks": {
+        "count": 63,
+        "ui": {
+          "p50": 0.701,
+          "p95": 4.287,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 8.565,
+          "p95": 9.233,
+          "over16": 0,
+          "over8": 37
+        }
+      },
+      "add": {
+        "count": 64,
+        "ui": {
+          "p50": 0.674,
+          "p95": 3.117,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.45,
+          "p95": 5.839,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "settings": {
+        "count": 62,
+        "ui": {
+          "p50": 0.679,
+          "p95": 2.899,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.168,
+          "p95": 5.495,
+          "over16": 0,
+          "over8": 1
+        }
+      },
+      "library": {
+        "count": 63,
+        "ui": {
+          "p50": 0.644,
+          "p95": 3.333,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 8.072,
+          "p95": 8.452,
+          "over16": 0,
+          "over8": 14
+        }
+      },
+      "openDetail": {
+        "count": 88,
+        "ui": {
+          "p50": 0.504,
+          "p95": 10.087,
+          "over16": 0,
+          "over8": 8
+        },
+        "raster": {
+          "p50": 8.495,
+          "p95": 9.13,
+          "over16": 0,
+          "over8": 51
+        }
+      },
+      "closeDetail": {
+        "count": 72,
+        "ui": {
+          "p50": 0.528,
+          "p95": 4.347,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 8.545,
+          "p95": 8.981,
+          "over16": 0,
+          "over8": 48
+        }
+      }
+    },
+    "taps": {
+      "taps": 50,
+      "mismatches": 0,
+      "route": "/library",
+      "downToBuildP95ms": 19.085,
+      "maxMs": 32.197
+    },
+    "interrupted": {
+      "name": "interrupted",
+      "cadence": {
+        "seconds": 3.46875,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 31.25,
+        "gapsOver1.5Periods": 0
+      },
+      "budgetMiss": 0,
+      "rss": 201150464,
+      "frames": 112,
+      "ui": {
+        "p50": 2.204,
+        "p95": 4.898,
+        "over16": 0,
+        "over8": 0
+      },
+      "raster": {
+        "p50": 5.368,
+        "p95": 7.203,
+        "over16": 0,
+        "over8": 0
+      }
+    }
+  },
+  "outgoingOnly": {
+    "scroll": {
+      "name": "scroll",
+      "cadence": {
+        "seconds": 7.8125,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 625,
+        "gapsOver1.5Periods": 1
+      },
+      "budgetMiss": 0,
+      "rss": 215654400,
+      "frames": 232,
+      "ui": {
+        "p50": 2.1,
+        "p95": 5.929,
+        "over16": 0,
+        "over8": 0
+      },
+      "raster": {
+        "p50": 6.509,
+        "p95": 7.421,
+        "over16": 0,
+        "over8": 2
+      }
+    },
+    "navigation": {
+      "name": "navigation",
+      "cadence": {
+        "seconds": 13.59375,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 93.75,
+        "gapsOver1.5Periods": 16
+      },
+      "budgetMiss": 0,
+      "rss": 220905472,
+      "frames": 416,
+      "ui": {
+        "p50": 0.576,
+        "p95": 4.041,
+        "over16": 0,
+        "over8": 7
+      },
+      "raster": {
+        "p50": 5.628,
+        "p95": 8.756,
+        "over16": 0,
+        "over8": 45
+      }
+    },
+    "phases": {
+      "tasks": {
+        "count": 64,
+        "ui": {
+          "p50": 0.648,
+          "p95": 4.353,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.321,
+          "p95": 5.955,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "add": {
+        "count": 64,
+        "ui": {
+          "p50": 0.65,
+          "p95": 3.126,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.67,
+          "p95": 5.981,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "settings": {
+        "count": 64,
+        "ui": {
+          "p50": 0.639,
+          "p95": 2.75,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.336,
+          "p95": 6.06,
+          "over16": 0,
+          "over8": 1
+        }
+      },
+      "library": {
+        "count": 64,
+        "ui": {
+          "p50": 0.736,
+          "p95": 3.608,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 8.428,
+          "p95": 9.016,
+          "over16": 0,
+          "over8": 36
+        }
+      },
+      "openDetail": {
+        "count": 88,
+        "ui": {
+          "p50": 0.473,
+          "p95": 10.648,
+          "over16": 0,
+          "over8": 5
+        },
+        "raster": {
+          "p50": 5.674,
+          "p95": 6.931,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "closeDetail": {
+        "count": 72,
+        "ui": {
+          "p50": 0.472,
+          "p95": 4.304,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.702,
+          "p95": 8.98,
+          "over16": 0,
+          "over8": 8
+        }
+      }
+    },
+    "taps": {
+      "taps": 50,
+      "mismatches": 0,
+      "route": "/library",
+      "downToBuildP95ms": 27.375,
+      "maxMs": 27.858
+    },
+    "interrupted": {
+      "name": "interrupted",
+      "cadence": {
+        "seconds": 3.5,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 31.25,
+        "gapsOver1.5Periods": 0
+      },
+      "budgetMiss": 0,
+      "rss": 220995584,
+      "frames": 113,
+      "ui": {
+        "p50": 2.134,
+        "p95": 5.213,
+        "over16": 0,
+        "over8": 0
+      },
+      "raster": {
+        "p50": 5.601,
+        "p95": 7.331,
+        "over16": 0,
+        "over8": 0
+      }
+    }
+  },
+  "final": {
+    "scroll": {
+      "name": "scroll",
+      "cadence": {
+        "seconds": 7.8125,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 625,
+        "gapsOver1.5Periods": 1
+      },
+      "budgetMiss": 0,
+      "rss": 223621120,
+      "frames": 232,
+      "ui": {
+        "p50": 2.187,
+        "p95": 5.798,
+        "over16": 0,
+        "over8": 0
+      },
+      "raster": {
+        "p50": 6.648,
+        "p95": 7.577,
+        "over16": 0,
+        "over8": 1
+      }
+    },
+    "navigation": {
+      "name": "navigation",
+      "cadence": {
+        "seconds": 13.59375,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 93.75,
+        "gapsOver1.5Periods": 16
+      },
+      "budgetMiss": 0,
+      "rss": 229367808,
+      "frames": 416,
+      "ui": {
+        "p50": 0.609,
+        "p95": 4.152,
+        "over16": 0,
+        "over8": 6
+      },
+      "raster": {
+        "p50": 5.518,
+        "p95": 7.028,
+        "over16": 0,
+        "over8": 9
+      }
+    },
+    "phases": {
+      "tasks": {
+        "count": 64,
+        "ui": {
+          "p50": 0.709,
+          "p95": 4.803,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.346,
+          "p95": 6.078,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "add": {
+        "count": 64,
+        "ui": {
+          "p50": 0.64,
+          "p95": 3.174,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.679,
+          "p95": 6.194,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "settings": {
+        "count": 64,
+        "ui": {
+          "p50": 0.645,
+          "p95": 2.715,
+          "over16": 0,
+          "over8": 1
+        },
+        "raster": {
+          "p50": 5.332,
+          "p95": 6.026,
+          "over16": 0,
+          "over8": 1
+        }
+      },
+      "library": {
+        "count": 64,
+        "ui": {
+          "p50": 0.685,
+          "p95": 3.638,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 4.996,
+          "p95": 6.926,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "openDetail": {
+        "count": 88,
+        "ui": {
+          "p50": 0.49,
+          "p95": 7.808,
+          "over16": 0,
+          "over8": 4
+        },
+        "raster": {
+          "p50": 5.686,
+          "p95": 7.007,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      "closeDetail": {
+        "count": 72,
+        "ui": {
+          "p50": 0.49,
+          "p95": 4.35,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.753,
+          "p95": 9.072,
+          "over16": 0,
+          "over8": 8
+        }
+      }
+    },
+    "taps": {
+      "taps": 50,
+      "mismatches": 0,
+      "route": "/library",
+      "downToBuildP95ms": 26.795,
+      "maxMs": 26.855
+    },
+    "interrupted": {
+      "name": "interrupted",
+      "cadence": {
+        "seconds": 3.5,
+        "intervalP50ms": 31.25,
+        "intervalP95ms": 31.25,
+        "maxMs": 31.25,
+        "gapsOver1.5Periods": 0
+      },
+      "budgetMiss": 0,
+      "rss": 221974528,
+      "frames": 113,
+      "ui": {
+        "p50": 1.584,
+        "p95": 5.094,
+        "over16": 0,
+        "over8": 0
+      },
+      "raster": {
+        "p50": 5.644,
+        "p95": 7.432,
+        "over16": 0,
+        "over8": 0
+      }
+    }
+  }
+}

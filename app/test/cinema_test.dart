@@ -3,6 +3,7 @@ import 'package:video_sniffing/features/library/widgets/resume_banner.dart';
 import 'package:video_sniffing/features/tasks/widgets/task_tile.dart';
 import 'package:video_sniffing/engine/models/download_task.dart';
 import 'package:video_sniffing/engine/models/task_status.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,12 +123,77 @@ void main() {
       router.go('/tasks');
       await t.pumpAndSettle();
       expect(frozen(), isFalse);
+      router.go('/library');
+      await t.pumpAndSettle();
+      // Switching tabs can mute a detail transition before it completes.
+      router.push('/library/a');
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 64));
+      expect(frozen(), isTrue);
+      router.go('/tasks');
+      await t.pumpAndSettle();
+      expect(frozen(), isFalse);
+      router.go('/library');
+      await t.pumpAndSettle();
+      expect(frozen(), isFalse);
+      router.go('/tasks');
+      await t.pumpAndSettle();
+      router.go('/library');
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 40));
+      expect(frozen(), isTrue);
+      final touch = await t.startGesture(const Offset(1000, 750));
+      expect(frozen(), isFalse);
+      await touch.up();
+      await t.pumpAndSettle();
       t.view.physicalSize = const Size(402, 874);
       router.go('/library');
       await t.pumpAndSettle();
       router.push('/library/a');
       await t.pump();
       await t.pump(const Duration(milliseconds: 48));
+      expect(frozen(), isFalse);
+      await t.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'library restores live painting for keys, scrolling and large displays',
+    (t) async {
+      await start(t, const Size(1440, 900));
+      final router = ProviderScope.containerOf(
+        t.element(find.byType(MaterialApp)),
+      ).read(appRouterProvider);
+      bool frozen() => t
+          .widgetList<SnapshotWidget>(
+            find.byType(SnapshotWidget, skipOffstage: false),
+          )
+          .any((w) => w.controller.allowSnapshotting);
+      Future<void> enter() async {
+        router.go('/tasks');
+        await t.pumpAndSettle();
+        router.go('/library');
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 40));
+      }
+
+      await enter();
+      expect(frozen(), isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      expect(frozen(), isFalse);
+      await t.pumpAndSettle();
+      await enter();
+      expect(frozen(), isTrue);
+      await t.sendEventToBinding(
+        const PointerScrollEvent(
+          position: Offset(1000, 750),
+          scrollDelta: Offset(0, 120),
+        ),
+      );
+      expect(frozen(), isFalse);
+      await t.pumpAndSettle();
+      t.view.physicalSize = const Size(3840, 2160);
+      await enter();
       expect(frozen(), isFalse);
       await t.pumpAndSettle();
     },

@@ -33,11 +33,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/library',
-                builder: (_, _) => Consumer(
-                  builder: (context, ref, _) =>
-                      ref.watch(isTelevisionProvider).valueOrNull == true
-                      ? const TvLibraryGrid()
-                      : const _LibraryBackdrop(),
+                pageBuilder: (_, state) => NoTransitionPage<void>(
+                  key: state.pageKey,
+                  child: Consumer(
+                    builder: (context, ref, _) =>
+                        ref.watch(isTelevisionProvider).valueOrNull == true
+                        ? const TvLibraryGrid()
+                        : const _LibraryBackdrop(),
+                  ),
                 ),
                 routes: [
                   GoRoute(
@@ -199,8 +202,14 @@ class _BranchStackState extends State<_BranchStack>
                   child: TickerMode(
                     enabled: i == index,
                     child: RepaintBoundary(
-                      child: _LeavingBranch(
-                        leaving: i == previous,
+                      child: _BranchActivity(
+                        phase: i == previous
+                            ? _BranchPhase.leaving
+                            : i != index
+                            ? _BranchPhase.hidden
+                            : previous == null
+                            ? _BranchPhase.active
+                            : _BranchPhase.entering,
                         child: widget.branches[i],
                       ),
                     ),
@@ -214,15 +223,17 @@ class _BranchStackState extends State<_BranchStack>
   }
 }
 
-// Freeze only the noninteractive library beneath a desktop transition.
-// Other pages (including the WebView and live downloads) stay live.
-class _LeavingBranch extends InheritedWidget {
-  const _LeavingBranch({required this.leaving, required super.child});
-  final bool leaving;
+enum _BranchPhase { hidden, leaving, entering, active }
+
+class _BranchActivity extends InheritedWidget {
+  const _BranchActivity({required this.phase, required super.child});
+  final _BranchPhase phase;
   @override
-  bool updateShouldNotify(_LeavingBranch old) => leaving != old.leaving;
+  bool updateShouldNotify(_BranchActivity old) => phase != old.phase;
 }
 
+// Only the desktop library gets a short-lived snapshot. A pointer or key
+// event during entry must immediately restore live painting.
 class _LibraryBackdrop extends StatefulWidget {
   const _LibraryBackdrop();
   @override
@@ -232,7 +243,10 @@ class _LibraryBackdrop extends StatefulWidget {
 class _LibraryBackdropState extends State<_LibraryBackdrop> {
   final snapshot = SnapshotController();
   Animation<double>? secondary;
-  bool leaving = false;
+  _BranchPhase phase = _BranchPhase.active;
+  bool interacting = false;
+  bool listening = false;
+  bool covered = false;
   bool enabled = false;
 
   @override
@@ -251,40 +265,74 @@ class _LibraryBackdropState extends State<_LibraryBackdrop> {
         context.desktop &&
         !MediaQuery.disableAnimationsOf(context) &&
         size.width * size.height * dpr * dpr <= 4000000;
-    leaving =
-        context.dependOnInheritedWidgetOfExactType<_LeavingBranch>()?.leaving ??
-        false;
+    final next =
+        context.dependOnInheritedWidgetOfExactType<_BranchActivity>()?.phase ??
+        _BranchPhase.active;
+    if (next != phase) interacting = false;
+    phase = next;
     _sync();
   }
 
   void _sync() {
+    final entering = enabled && phase == _BranchPhase.entering && !interacting;
+    if (entering != listening) {
+      listening = entering;
+      if (listening) {
+        FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+      } else {
+        FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+      }
+    }
+    // Offstage tickers may remain paused mid-transition indefinitely.
     snapshot.allowSnapshotting =
-        enabled && (leaving || secondary?.isAnimating == true);
+        enabled &&
+        phase != _BranchPhase.hidden &&
+        (phase == _BranchPhase.leaving || covered || entering);
+  }
+
+  void _onInput([PointerEvent? event]) {
+    if (!listening) return;
+    interacting = true;
+    _sync();
+  }
+
+  KeyEventResult _onKey(KeyEvent event) {
+    _onInput();
+    return KeyEventResult.ignored;
   }
 
   void _statusChanged(AnimationStatus status) {
     if (!status.isAnimating) {
+      covered = false;
       _sync();
       return;
     }
     // Let the Hero take its poster out of the grid before caching the backdrop.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _sync();
+      if (!mounted) return;
+      covered = secondary?.isAnimating == true;
+      _sync();
     });
   }
 
   @override
   void dispose() {
     secondary?.removeStatusListener(_statusChanged);
+    if (listening) FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     snapshot.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => SnapshotWidget(
-    controller: snapshot,
-    mode: SnapshotMode.permissive,
-    autoresize: true,
-    child: const LibraryScreen(),
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _onInput,
+    onPointerSignal: _onInput,
+    onPointerPanZoomStart: _onInput,
+    child: SnapshotWidget(
+      controller: snapshot,
+      mode: SnapshotMode.permissive,
+      autoresize: true,
+      child: const LibraryScreen(),
+    ),
   );
 }
