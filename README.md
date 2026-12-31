@@ -4,7 +4,9 @@
 
 开源个人离线视频库：在应用内解析/嗅探视频资源，缓存到本地播放。支持 Android、iOS、Windows、macOS、Android TV（自编译安装）。
 
-## 0.2.1 开发版
+## 0.2.2
+
+本版包含 0.2.1 的功能更新，并修复 Android 发布构建。Android 工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，与 Flutter 3.50.4 模板一致。
 
 本版升级会在首次打开片库时为同名同季的重复剧集添加「（副本 N）」后缀，未填季数也适用。保留所有分集、文件、海报和进度。升级前建议备份应用数据目录。重命名不会覆盖已有同名同季剧集，确认需要后可在详情页手动合并副本。
 
@@ -47,6 +49,8 @@ MP4 和 WebM 直链无需服务器支持 HEAD。断点续传时校验返回的�
 合并到 `main` 前须通过 GitHub Actions：**fmt**（ubuntu）、**test + clippy**（Linux / macOS / Windows 三平台）、**flutter-test**（macOS / Windows 单元测试）、**flutter-integration**（macOS 引擎 FFI、UI、深链 U8、投送 U10、浏览 U6、片库删除 U11、片库合并 U11b、片库海报 U11c 与设置/失败重试 U11d 集成冒烟，并行 job）。
 
 macOS 无头 CI 验证下载入库和写入进度后重开的续播入口。Windows CI 在单元测试后运行完整 U1–U3，使用真实播放器检查暂停、返回和重开后的播放位置。
+
+共用 CI 的 `build-android` 按三种 ABI 构建 Release APK，逐包检查原生引擎和 FFmpeg。只有发版标签触发的构建会上传 APK 供发布使用。
 
 本地可运行与 CI 相同检查：
 

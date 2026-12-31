@@ -15,41 +15,6 @@ jobs:
     permissions:
       contents: read
 
-  build-android:
-    name: build-android
-    needs: checks
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - run: bash engine/scripts/fetch_ffmpeg.sh
-
-      - run: bash engine/scripts/fetch_ffmpeg_android.sh
-
-      - run: git ls-files --error-unmatch engine/ffi/Cargo.toml
-
-      - run: cd app && flutter pub get
-
-      - run: yes | flutter doctor --android-licenses || true
-
-      - run: cd app && flutter build apk --release --split-per-abi
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-apk
-          path: app/build/app/outputs/flutter-apk/*-release.apk
-
   build-macos:
     name: build-macos
     needs: checks
@@ -127,7 +92,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [checks, build-android, build-macos, build-windows]
+    needs: [checks, build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
