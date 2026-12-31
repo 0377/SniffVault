@@ -33,19 +33,48 @@ fn sample(
 }
 
 #[test]
+fn restore_missing_parent_rolls_back_child() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("tasks.db");
+    let store = TaskStore::open(&path).unwrap();
+    store
+        .upsert(&sample(
+            "sniff",
+            Some("missing"),
+            TaskStatus::Cancelled,
+            "https://example.com/play/1",
+            None,
+        ))
+        .unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    assert!(matches!(
+        engine.restore_task("sniff"),
+        Err(EngineError::NotFound(_))
+    ));
+    drop(engine);
+    assert_eq!(
+        TaskStore::open(&path).unwrap().get("sniff").unwrap().status,
+        TaskStatus::Cancelled
+    );
+}
+
+#[test]
 fn restore_cancelled_web_page_to_needs_sniff() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("tasks.db");
     {
         let store = TaskStore::open(&path).unwrap();
         store
-            .upsert(&sample(
-                "sniff",
-                Some("parent"),
-                TaskStatus::Cancelled,
-                "https://example.com/play/1",
-                None,
-            ))
+            .upsert_parent_with_children(
+                &sample("parent", None, TaskStatus::Cancelled, "", None),
+                &[sample(
+                    "sniff",
+                    Some("parent"),
+                    TaskStatus::Cancelled,
+                    "https://example.com/play/1",
+                    None,
+                )],
+            )
             .unwrap();
     }
 
@@ -60,6 +89,14 @@ fn restore_cancelled_web_page_to_needs_sniff() {
         .unwrap();
     assert_eq!(task.status, TaskStatus::NeedsSniff);
     assert_eq!(task.error_message.as_deref(), Some("needs_sniff"));
+    assert_eq!(
+        TaskStore::open(&path)
+            .unwrap()
+            .get("parent")
+            .unwrap()
+            .status,
+        TaskStatus::Running
+    );
 }
 
 #[test]

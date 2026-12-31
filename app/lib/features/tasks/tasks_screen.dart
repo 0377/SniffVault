@@ -125,12 +125,12 @@ class TasksScreen extends ConsumerWidget {
                                 ),
                                 if (label == '进行中') ...[
                                   const SizedBox(width: 12),
-                                  const Expanded(
+                                  Expanded(
                                     child: Align(
                                       alignment: Alignment.centerRight,
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,
-                                        child: _TotalSpeed(),
+                                        child: _TotalSpeed(byId),
                                       ),
                                     ),
                                   ),
@@ -180,12 +180,16 @@ class TasksScreen extends ConsumerWidget {
 }
 
 class _TotalSpeed extends ConsumerWidget {
-  const _TotalSpeed();
+  const _TotalSpeed(this.byId);
+  final Map<String, DownloadTask> byId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final speed = ref.watch(
       progressProvider.select(
-        (m) => m.values.fold<int>(0, (v, s) => v + s.speed),
+        (m) => m.values.fold<int>(
+          0,
+          (sum, s) => sum + (currentProgress(byId[s.task.id], s)?.speed ?? 0),
+        ),
       ),
     );
     if (speed <= 0) return const SizedBox.shrink();

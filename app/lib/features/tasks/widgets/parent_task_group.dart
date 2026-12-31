@@ -56,7 +56,9 @@ class ParentTaskGroup extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     Widget live(DownloadTask task) => Consumer(
       builder: (context, ref, _) {
-        final sample = ref.watch(progressProvider.select((m) => m[task.id]));
+        final sample = ref.watch(
+          progressProvider.select((m) => currentProgress(task, m[task.id])),
+        );
         final cover = task.libraryItemId == null
             ? null
             : ref.watch(

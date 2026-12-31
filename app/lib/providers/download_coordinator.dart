@@ -43,12 +43,7 @@ class DownloadCoordinator {
     );
     if (repo is EngineHostRepository) {
       ref.read(taskSnapshotProvider.future).then((tasks) {
-        if (!coordinator._disposed &&
-            tasks.any(
-              (t) =>
-                  t.status == TaskStatus.queued ||
-                  t.status == TaskStatus.running,
-            )) {
+        if (!coordinator._disposed && tasks.any(_needsWorker)) {
           coordinator.ensureDownloads();
         }
       }, onError: (Object _) {});
@@ -77,12 +72,13 @@ class DownloadCoordinator {
   StreamSubscription<TaskEvent>? _subscription;
   var _workerActive = false;
 
+  // Series headers reflect their children and cannot be downloaded.
+  static bool _needsWorker(DownloadTask task) =>
+      task.sourceUrl.isNotEmpty &&
+      (task.status == TaskStatus.queued || task.status == TaskStatus.running);
+
   void _startQueuedDownloadsIfNeeded() {
-    final hasRunnable = _repo.listTasks().any(
-      (task) =>
-          task.status == TaskStatus.queued || task.status == TaskStatus.running,
-    );
-    if (hasRunnable) {
+    if (_repo.listTasks().any(_needsWorker)) {
       ensureDownloads();
     }
   }

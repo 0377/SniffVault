@@ -23,6 +23,10 @@ impl Scheduler {
         self.paused_globally = true;
     }
 
+    pub fn resume_globally(&mut self) {
+        self.paused_globally = false;
+    }
+
     pub fn available_slots(&self, active: usize) -> usize {
         if self.paused_globally {
             return 0;
@@ -160,6 +164,8 @@ mod tests {
         scheduler.pause_globally();
         let picked = scheduler.pick_next(&store, 0, 10).unwrap();
         assert!(picked.is_empty());
+        scheduler.resume_globally();
+        assert_eq!(scheduler.pick_next(&store, 0, 10).unwrap().len(), 1);
     }
 
     #[test]

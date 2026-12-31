@@ -268,7 +268,11 @@ impl TaskStore {
         output_path: &str,
         library_item_id: &str,
     ) -> Result<(), EngineError> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.begin_write()?;
+        let task = self.get(id)?;
+        if task.status != TaskStatus::Running {
+            return Err(EngineError::InvalidArg("task is no longer running".into()));
+        }
         let n = tx.execute(
             r#"UPDATE download_tasks
                SET output_path=?1,
@@ -282,6 +286,9 @@ impl TaskStore {
         )?;
         if n == 0 {
             return Err(EngineError::NotFound(format!("task {id}")));
+        }
+        if let Some(parent_id) = &task.parent_id {
+            self.sync_parent_status(parent_id)?;
         }
         tx.commit()?;
         Ok(())
@@ -320,6 +327,7 @@ impl TaskStore {
         Ok(out)
     }
 
+    #[cfg(test)]
     pub fn list_children(&self, parent_id: &str) -> Result<Vec<DownloadTask>, EngineError> {
         let mut stmt = self.conn.prepare(
             r#"SELECT id, parent_id, season, title, source_url, quality_label, status,
@@ -361,17 +369,40 @@ impl TaskStore {
         Ok(())
     }
 
+    pub(crate) fn record_segment_progress(
+        &self,
+        id: &str,
+        done: u64,
+        total: u64,
+    ) -> Result<bool, EngineError> {
+        Ok(self.conn.execute(
+            "UPDATE download_tasks SET progress_bytes=?1, total_bytes=?2, updated_at_ms=?3
+             WHERE id=?4 AND status='running'",
+            params![done as i64, total as i64, Self::now_ms(), id],
+        )? != 0)
+    }
+
+    pub(crate) fn record_worker_checkpoint(
+        &self,
+        id: &str,
+        checkpoint: &Checkpoint,
+        progress: u64,
+    ) -> Result<bool, EngineError> {
+        // A pause can be resumed while its old worker is still flushing to disk.
+        Ok(self.conn.execute(
+            "UPDATE download_tasks SET checkpoint_json=?1, progress_bytes=?2, updated_at_ms=?3
+             WHERE id=?4 AND status IN ('running','paused','queued')",
+            params![
+                serde_json::to_string(checkpoint)?,
+                progress as i64,
+                Self::now_ms(),
+                id
+            ],
+        )? != 0)
+    }
+
     pub fn mark_failed(&self, id: &str, message: &str) -> Result<(), EngineError> {
-        let n = self.conn.execute(
-            r#"UPDATE download_tasks
-               SET status='failed', error_message=?1, updated_at_ms=?2
-               WHERE id=?3"#,
-            params![message, Self::now_ms(), id],
-        )?;
-        if n == 0 {
-            return Err(EngineError::NotFound(format!("task {id}")));
-        }
-        Ok(())
+        self.transition(id, TaskStatus::Failed, Some(message))
     }
 
     #[cfg(test)]
@@ -499,6 +530,44 @@ impl TaskStore {
         Ok(count as usize)
     }
 
+    /// Serialize commands and worker callbacks against the current row.
+    pub(crate) fn transition(
+        &self,
+        id: &str,
+        status: TaskStatus,
+        error_message: Option<&str>,
+    ) -> Result<(), EngineError> {
+        use TaskStatus::*;
+        let tx = self.begin_write()?;
+        let task = self.get(id)?;
+        let allowed = matches!(
+            (task.status, status),
+            (Queued, Running | Paused | Cancelled | Failed)
+                | (Running, Paused | Cancelled | Failed | NeedsSniff | Queued)
+                | (Paused, Queued | Cancelled)
+                | (NeedsSniff, Cancelled)
+        );
+        if task.source_url.is_empty() || !allowed {
+            return Err(EngineError::InvalidArg(format!(
+                "cannot change task from {:?} to {status:?}",
+                task.status
+            )));
+        }
+        self.set_task_status(id, status, error_message)?;
+        if status == Cancelled {
+            self.conn.execute(
+                "UPDATE download_tasks SET checkpoint_json=NULL, progress_bytes=0, total_bytes=NULL
+                 WHERE id=?1",
+                [id],
+            )?;
+        }
+        if let Some(parent_id) = &task.parent_id {
+            self.sync_parent_status(parent_id)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_task_status(
         &self,
         id: &str,
@@ -546,7 +615,7 @@ impl TaskStore {
         Ok(())
     }
 
-    pub(crate) fn begin_retry(&self) -> Result<rusqlite::Transaction<'_>, EngineError> {
+    pub(crate) fn begin_write(&self) -> Result<rusqlite::Transaction<'_>, EngineError> {
         Ok(rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
@@ -589,45 +658,57 @@ impl TaskStore {
         Ok(())
     }
 
-    pub fn sync_parent_status(&self, parent_id: &str) -> Result<(), EngineError> {
-        let children = self.list_children(parent_id)?;
-        if children.is_empty() {
-            return Ok(());
+    /// Repair groups left active by older versions after the last cancellation.
+    pub(crate) fn repair_cancelled_groups(&self) -> Result<(), EngineError> {
+        let tx = self.begin_write()?;
+        let parents = self
+            .conn
+            .prepare(
+                "SELECT p.id FROM download_tasks p
+             WHERE p.source_url='' AND p.status IN ('queued','running','paused')
+               AND EXISTS (SELECT 1 FROM download_tasks c
+                           WHERE c.parent_id=p.id AND c.status='cancelled')",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for parent in parents {
+            self.sync_parent_status(&parent)?;
         }
+        tx.commit()?;
+        Ok(())
+    }
 
-        let has_running = children.iter().any(|t| t.status == TaskStatus::Running);
-        let has_queued = children.iter().any(|t| t.status == TaskStatus::Queued);
-        let has_paused = children.iter().any(|t| t.status == TaskStatus::Paused);
-        let all_completed = children.iter().all(|t| t.status == TaskStatus::Completed);
-        let all_terminal = children.iter().all(|t| {
-            matches!(
-                t.status,
-                TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
-            )
-        });
-        let any_failed = children.iter().any(|t| t.status == TaskStatus::Failed);
-
-        let parent_status = if has_running {
-            TaskStatus::Running
-        } else if all_completed {
-            TaskStatus::Completed
-        } else if all_terminal && any_failed {
-            TaskStatus::Failed
-        } else if has_queued {
-            TaskStatus::Queued
-        } else if has_paused {
-            TaskStatus::Paused
-        } else {
-            TaskStatus::Running
-        };
-
-        self.set_task_status(parent_id, parent_status, None)?;
+    pub fn sync_parent_status(&self, parent_id: &str) -> Result<(), EngineError> {
+        use TaskStatus::*;
+        // Only the distinct states matter. Avoid decoding every episode's URL and headers.
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT DISTINCT status FROM download_tasks WHERE parent_id=?1")?;
+        let mut rows = stmt.query([parent_id])?;
+        let mut statuses = Vec::new();
+        while let Some(row) = rows.next()? {
+            statuses.push(Self::status_from_str(&row.get::<_, String>(0)?)?);
+        }
+        if let Some(status) = [
+            Running, Queued, Paused, NeedsSniff, Failed, Cancelled, Completed,
+        ]
+        .into_iter()
+        .find(|status| statuses.contains(status))
+        {
+            // A group waiting for sniffing stays in the active section.
+            let summary = if status == NeedsSniff {
+                Running
+            } else {
+                status
+            };
+            self.set_task_status(parent_id, summary, None)?;
+        }
         Ok(())
     }
 
     pub fn count_by_status(&self, status: TaskStatus) -> Result<u32, EngineError> {
         let count: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM download_tasks WHERE status=?1",
+            "SELECT COUNT(*) FROM download_tasks WHERE status=?1 AND source_url != ''",
             params![Self::status_to_str(status)],
             |row| row.get(0),
         )?;

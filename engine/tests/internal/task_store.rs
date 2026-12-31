@@ -28,6 +28,139 @@ fn sample(id: &str, parent: Option<&str>, status: TaskStatus) -> DownloadTask {
 }
 
 #[test]
+fn queue_cancel_restore_and_restart_keep_series_in_sync() {
+    let dir = tempdir().unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    let (parent, ids) = engine
+        .enqueue_episodes(
+            "show",
+            None,
+            &[(1, "first".into(), "https://example.test/1.mp4".into())],
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+    store
+        .update_progress(&ids[0], 100, Some(200), TaskStatus::Running)
+        .unwrap();
+    engine.cancel_task(&ids[0]).unwrap();
+    assert_eq!(store.get(&ids[0]).unwrap().progress_bytes, 0);
+    assert_eq!(store.get(&parent).unwrap().status, TaskStatus::Cancelled);
+    drop(engine);
+    let mut engine = Engine::open(dir.path()).unwrap();
+    assert_eq!(store.get(&parent).unwrap().status, TaskStatus::Cancelled);
+    engine.restore_task(&ids[0]).unwrap();
+    assert_eq!(store.get(&parent).unwrap().status, TaskStatus::Queued);
+    assert!(engine.cancel_task(&parent).is_err());
+}
+
+#[test]
+fn queue_terminal_children_and_legacy_running_parent() {
+    let dir = tempdir().unwrap();
+    let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+    let mut parent = sample("p", None, TaskStatus::Running);
+    parent.source_url.clear();
+    store
+        .upsert_parent_with_children(
+            &parent,
+            &[
+                sample("a", Some("p"), TaskStatus::Completed),
+                sample("b", Some("p"), TaskStatus::Cancelled),
+            ],
+        )
+        .unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    assert_eq!(store.get("p").unwrap().status, TaskStatus::Cancelled);
+    engine.prepare_download_events().unwrap();
+    assert_eq!(store.get("p").unwrap().status, TaskStatus::Cancelled);
+    store
+        .upsert(&sample("a", Some("p"), TaskStatus::Failed))
+        .unwrap();
+    store.sync_parent_status("p").unwrap();
+    assert_eq!(store.get("p").unwrap().status, TaskStatus::Failed);
+    assert!(engine.retry_task("p", None).is_err());
+}
+
+#[test]
+fn queue_parent_write_failure_rolls_back_child_and_keeps_temp() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("tasks.db");
+    let mut engine = Engine::open(dir.path()).unwrap();
+    let store = TaskStore::open(&path).unwrap();
+    store
+        .upsert(&sample("p", None, TaskStatus::Queued))
+        .unwrap();
+    store
+        .upsert(&sample("a", Some("p"), TaskStatus::Queued))
+        .unwrap();
+    let temp = engine.media_dir().join(".dl/a");
+    std::fs::create_dir_all(&temp).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_parent BEFORE UPDATE ON download_tasks
+        WHEN OLD.id='p' BEGIN SELECT RAISE(ABORT, 'reject'); END;",
+    )
+    .unwrap();
+    assert!(engine.cancel_task("a").is_err());
+    assert!(temp.is_dir());
+    assert_eq!(store.get("a").unwrap().status, TaskStatus::Queued);
+    db.execute_batch("DROP TRIGGER reject_parent").unwrap();
+    engine.cancel_task("a").unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_parent BEFORE UPDATE ON download_tasks
+        WHEN OLD.id='p' BEGIN SELECT RAISE(ABORT, 'reject'); END;",
+    )
+    .unwrap();
+    assert!(engine.restore_task("a").is_err());
+    drop(engine);
+    assert_eq!(
+        TaskStore::open(&path).unwrap().get("a").unwrap().status,
+        TaskStatus::Cancelled
+    );
+}
+
+#[test]
+fn queue_controls_do_not_overwrite_finished_downloads() {
+    let dir = tempdir().unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+    store
+        .upsert(&sample("done", None, TaskStatus::Completed))
+        .unwrap();
+    assert!(engine.resume_task("done").is_err());
+    assert!(engine.pause_task("done").is_err());
+    assert!(engine.cancel_task("done").is_err());
+    assert_eq!(store.get("done").unwrap().status, TaskStatus::Completed);
+}
+
+#[test]
+fn queue_worker_cancels_unscheduled_child_and_ignores_stale_commands() {
+    let dir = tempdir().unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+    let mut parent = sample("p", None, TaskStatus::Running);
+    parent.source_url.clear();
+    store
+        .upsert_parent_with_children(
+            &parent,
+            &[
+                sample("a", Some("p"), TaskStatus::NeedsSniff),
+                sample("b", Some("p"), TaskStatus::Completed),
+            ],
+        )
+        .unwrap();
+    engine.start_downloads().unwrap();
+    engine.cancel_task("a").unwrap();
+    let _ = engine.cancel_task("b");
+    engine.stop_downloads().unwrap();
+    assert_eq!(store.get("a").unwrap().status, TaskStatus::Cancelled);
+    assert_eq!(store.get("p").unwrap().status, TaskStatus::Cancelled);
+    assert_eq!(store.get("b").unwrap().status, TaskStatus::Completed);
+}
+
+#[test]
 fn list_runnable_tasks_excludes_parent_container() {
     let dir = tempdir().unwrap();
     let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();

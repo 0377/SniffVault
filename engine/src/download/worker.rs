@@ -27,12 +27,11 @@ const MIN_VALID_MP4_BYTES: u64 = 64 * 1024;
 type HlsStateCell = Arc<tokio::sync::Mutex<HlsDownloadState>>;
 type HlsStatesMap = Arc<tokio::sync::Mutex<HashMap<String, HlsStateCell>>>;
 type TaskCancelsMap = Arc<tokio::sync::Mutex<HashMap<String, CancellationToken>>>;
-type PendingResumes = Arc<tokio::sync::Mutex<HashSet<String>>>;
+
 type InFlightTasks = Arc<tokio::sync::Mutex<HashSet<String>>>;
 
 struct WorkerHandles {
     task_cancels: TaskCancelsMap,
-    pending_resumes: PendingResumes,
     in_flight: InFlightTasks,
     hls_states: HlsStatesMap,
 }
@@ -107,7 +106,7 @@ fn worker_set_task_status(
     status: TaskStatus,
     error_message: Option<&str>,
 ) -> Result<(), EngineError> {
-    store.set_task_status(id, status, error_message)?;
+    store.transition(id, status, error_message)?;
     emit_task_updated(config, store, id);
     Ok(())
 }
@@ -117,11 +116,11 @@ fn worker_update_progress(
     config: &WorkerConfig,
     id: &str,
     progress_bytes: u64,
-    total_bytes: Option<u64>,
-    status: TaskStatus,
+    total: u64,
 ) -> Result<(), EngineError> {
-    store.update_progress(id, progress_bytes, total_bytes, status)?;
-    emit_task_updated(config, store, id);
+    if store.record_segment_progress(id, progress_bytes, total)? {
+        emit_task_updated(config, store, id);
+    }
     Ok(())
 }
 
@@ -161,11 +160,12 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
     )));
     let active = Arc::new(AtomicUsize::new(0));
     let task_cancels: TaskCancelsMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-    let pending_resumes: PendingResumes = Arc::new(tokio::sync::Mutex::new(HashSet::new()));
     let in_flight: InFlightTasks = Arc::new(tokio::sync::Mutex::new(HashSet::new()));
     let hls_states: HlsStatesMap = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let mut shutdown_ack: Option<mpsc::Sender<()>> = None;
     let mut stopping = false;
+    let tasks_path = config.data_dir.join("tasks.db");
+    let mut scheduling_store = None;
 
     loop {
         while let Ok(cmd) = cmd_rx.try_recv() {
@@ -187,68 +187,67 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                     let _ = ack.send(());
                 }
                 DownloadCommand::Pause { task_id } => {
-                    let tasks_path = config.data_dir.join("tasks.db");
                     if let Ok(store) = TaskStore::open(&tasks_path) {
-                        if let Ok(task) = store.get(&task_id) {
-                            if task.status == TaskStatus::Running {
-                                let _ = worker_set_task_status(
-                                    &store,
-                                    &config,
-                                    &task_id,
-                                    TaskStatus::Paused,
-                                    None,
-                                );
-                                if let Some(token) = task_cancels.lock().await.get(&task_id) {
-                                    token.cancel();
-                                }
+                        if worker_set_task_status(
+                            &store,
+                            &config,
+                            &task_id,
+                            TaskStatus::Paused,
+                            None,
+                        )
+                        .is_ok()
+                        {
+                            if let Some(token) = task_cancels.lock().await.get(&task_id) {
+                                token.cancel();
                             }
                         }
                     }
                 }
                 DownloadCommand::Resume { task_id } => {
-                    if in_flight.lock().await.contains(&task_id) {
-                        pending_resumes.lock().await.insert(task_id);
-                    } else {
-                        let tasks_path = config.data_dir.join("tasks.db");
-                        if let Ok(store) = TaskStore::open(&tasks_path) {
-                            let _ = worker_set_task_status(
+                    if let Ok(store) = TaskStore::open(&tasks_path) {
+                        // in_flight prevents a second run until the old checkpoint is flushed.
+                        if store
+                            .get(&task_id)
+                            .is_ok_and(|t| t.status == TaskStatus::Paused)
+                            && worker_set_task_status(
                                 &store,
                                 &config,
                                 &task_id,
                                 TaskStatus::Queued,
                                 None,
-                            );
+                            )
+                            .is_ok()
+                        {
+                            scheduler.lock().await.resume_globally();
                         }
                     }
                 }
                 DownloadCommand::Cancel { task_id } => {
-                    pending_resumes.lock().await.remove(&task_id);
-                    if let Some(token) = task_cancels.lock().await.remove(&task_id) {
-                        token.cancel();
-                    }
-                    let tasks_path = config.data_dir.join("tasks.db");
                     if let Ok(store) = TaskStore::open(&tasks_path) {
-                        let _ = worker_set_task_status(
+                        if worker_set_task_status(
                             &store,
                             &config,
                             &task_id,
                             TaskStatus::Cancelled,
                             None,
-                        );
-                        if let Ok(task) = store.get(&task_id) {
-                            cleanup_temp_dir(&config.media_dir, &task.id);
+                        )
+                        .is_ok()
+                        {
+                            if let Some(token) = task_cancels.lock().await.remove(&task_id) {
+                                token.cancel();
+                            }
+                            cleanup_temp_dir(&config.media_dir, &task_id);
                         }
                     }
                 }
                 DownloadCommand::Stop { ack } => {
                     stopping = true;
-                    pending_resumes.lock().await.clear();
                     shutdown_ack = Some(ack);
-                    let tasks_path = config.data_dir.join("tasks.db");
                     if let Ok(store) = TaskStore::open(&tasks_path) {
                         if let Ok(all) = store.list_all() {
                             for task in all {
-                                if task.status == TaskStatus::Running {
+                                if !task.source_url.is_empty() && task.status == TaskStatus::Running
+                                {
                                     let _ = worker_set_task_status(
                                         &store,
                                         &config,
@@ -281,25 +280,26 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
             break;
         }
 
-        let tasks_path = config.data_dir.join("tasks.db");
-        let slots = if let Ok(store) = TaskStore::open(&tasks_path) {
-            let running = store.count_running_downloads().unwrap_or(0);
-            let sched = scheduler.lock().await;
-            sched.available_slots(running)
-        } else {
-            0
-        };
-
-        if slots > 0 {
-            if let Ok(store) = TaskStore::open(&tasks_path) {
-                let running = store.count_running_downloads().unwrap_or(0);
-                let sched = scheduler.lock().await;
-                if let Ok(runnable) = sched.pick_next(&store, running, slots) {
+        if scheduling_store.is_none() {
+            scheduling_store = TaskStore::open(&tasks_path).ok();
+        }
+        if let Some(store) = &scheduling_store {
+            // Reuse the connection across ticks. A failed count must not grant extra slots.
+            let runnable = match store.count_running_downloads() {
+                Ok(running) => scheduler.lock().await.pick_next(
+                    store,
+                    running.max(active.load(Ordering::SeqCst)),
+                    config.max_concurrency as usize,
+                ),
+                Err(err) => Err(err),
+            };
+            match runnable {
+                Err(_) => scheduling_store = None,
+                Ok(runnable) => {
                     for task in runnable {
-                        if in_flight.lock().await.contains(&task.id) {
+                        if !in_flight.lock().await.insert(task.id.clone()) {
                             continue;
                         }
-                        in_flight.lock().await.insert(task.id.clone());
                         let token = CancellationToken::new();
                         task_cancels
                             .lock()
@@ -307,7 +307,7 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                             .insert(task.id.clone(), token.clone());
 
                         if let Err(e) = worker_set_task_status(
-                            &store,
+                            store,
                             &config,
                             &task.id,
                             TaskStatus::Running,
@@ -318,9 +318,6 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                             in_flight.lock().await.remove(&task.id);
                             continue;
                         }
-                        if let Some(parent_id) = &task.parent_id {
-                            let _ = store.sync_parent_status(parent_id);
-                        }
 
                         active.fetch_add(1, Ordering::SeqCst);
                         let cfg = config.clone();
@@ -328,7 +325,6 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                         let active_ref = active.clone();
                         let handles = WorkerHandles {
                             task_cancels: task_cancels.clone(),
-                            pending_resumes: pending_resumes.clone(),
                             in_flight: in_flight.clone(),
                             hls_states: hls_states.clone(),
                         };
@@ -373,41 +369,29 @@ async fn handle_outcome(
                         TaskStatus::Cancelled => {
                             cleanup_temp_dir(&config.media_dir, &task.id);
                         }
-                        TaskStatus::Paused | TaskStatus::Queued | TaskStatus::Running => {
-                            // Running：Pause/Cancel 命令可能尚未把状态写入 DB（与 handle_outcome 竞态）。
-                            save_checkpoint = true;
-                        }
-                        TaskStatus::Completed => {
-                            // Success 路径已收尾；避免把 Completed 误标为 Cancelled 并二次清理。
-                        }
-                        _ => {
-                            let _ = worker_set_task_status(
-                                &store,
-                                config,
-                                &task.id,
-                                TaskStatus::Cancelled,
-                                None,
-                            );
-                            cleanup_temp_dir(&config.media_dir, &task.id);
-                        }
+                        TaskStatus::Paused | TaskStatus::Queued => save_checkpoint = true,
+                        _ => {}
                     }
                 }
             }
             TaskRunOutcome::DiskFull => {
-                scheduler.lock().await.pause_globally();
-                let _ = worker_set_task_status(&store, config, &task.id, TaskStatus::Paused, None);
+                let mut scheduler = scheduler.lock().await;
+                if worker_set_task_status(&store, config, &task.id, TaskStatus::Paused, None)
+                    .is_ok()
+                {
+                    scheduler.pause_globally();
+                    emit_download_log(config, &task.id, "磁盘空间不足，释放空间后请恢复下载");
+                    save_checkpoint = true;
+                }
             }
             TaskRunOutcome::Failed(err) => {
                 let msg = err.to_string();
                 emit_download_log(config, &task.id, format!("失败：{}", msg));
-                let _ = save_failure_checkpoint(config, task, &handles.hls_states).await;
+                let _ = persist_download_checkpoint(config, task, &handles.hls_states, false).await;
                 let _ = store.mark_failed(&task.id, &msg);
             }
         }
 
-        if let Some(parent_id) = &task.parent_id {
-            let _ = store.sync_parent_status(parent_id);
-        }
         // complete_download and mark_failed update SQLite directly. Publish
         // after parent synchronization so both lists see the final state.
         if let Ok(current) = store.get(&task.id) {
@@ -418,22 +402,12 @@ async fn handle_outcome(
     }
 
     if save_checkpoint {
-        let _ = save_interrupt_checkpoint(config, task, &handles.hls_states).await;
+        let _ = persist_download_checkpoint(config, task, &handles.hls_states, true).await;
     }
 
-    finish_task_handles(config, &task.id, &handles).await;
-}
-
-async fn finish_task_handles(config: &WorkerConfig, task_id: &str, handles: &WorkerHandles) {
-    handles.task_cancels.lock().await.remove(task_id);
-    handles.in_flight.lock().await.remove(task_id);
-    handles.hls_states.lock().await.remove(task_id);
-    if handles.pending_resumes.lock().await.remove(task_id) {
-        let tasks_path = config.data_dir.join("tasks.db");
-        if let Ok(store) = TaskStore::open(&tasks_path) {
-            let _ = worker_set_task_status(&store, config, task_id, TaskStatus::Queued, None);
-        }
-    }
+    handles.task_cancels.lock().await.remove(&task.id);
+    handles.hls_states.lock().await.remove(&task.id);
+    handles.in_flight.lock().await.remove(&task.id);
 }
 
 async fn run_one_task(
@@ -512,9 +486,6 @@ async fn run_one_task(
                 ) {
                     return TaskRunOutcome::Failed(e);
                 }
-                if let Some(parent_id) = &task.parent_id {
-                    let _ = tasks.sync_parent_status(parent_id);
-                }
                 cleanup_temp_dir(&config.media_dir, &task.id);
                 return TaskRunOutcome::Success;
             }
@@ -558,14 +529,8 @@ async fn run_one_task(
                     return;
                 }
                 if let Ok(store) = TaskStore::open(&tasks_path) {
-                    let _ = worker_update_progress(
-                        &store,
-                        config_ref.as_ref(),
-                        &task_id,
-                        done,
-                        Some(total),
-                        TaskStatus::Running,
-                    );
+                    let _ =
+                        worker_update_progress(&store, config_ref.as_ref(), &task_id, done, total);
                 }
                 emit_download_log(
                     config_ref.as_ref(),
@@ -610,7 +575,6 @@ async fn run_one_task(
     };
 
     if cancel.is_cancelled() {
-        let _ = save_interrupt_checkpoint_if_paused(config.as_ref(), task, &hls_states).await;
         return TaskRunOutcome::Cancelled;
     }
 
@@ -627,11 +591,7 @@ async fn run_one_task(
                 Ok(t) => t,
                 Err(e) => return TaskRunOutcome::Failed(e),
             };
-            if current.status == TaskStatus::Paused {
-                let _ = save_interrupt_checkpoint(config.as_ref(), task, &hls_states).await;
-                return TaskRunOutcome::Cancelled;
-            }
-            if current.status != TaskStatus::Running {
+            if cancel.is_cancelled() || current.status != TaskStatus::Running {
                 return TaskRunOutcome::Cancelled;
             }
 
@@ -686,27 +646,7 @@ async fn run_one_task(
                 Ok(t) => t,
                 Err(e) => return TaskRunOutcome::Failed(e),
             };
-            if current.status == TaskStatus::Paused {
-                let _ = save_interrupt_checkpoint(config.as_ref(), task, &hls_states).await;
-                return TaskRunOutcome::Cancelled;
-            }
-            if current.status != TaskStatus::Running {
-                return TaskRunOutcome::Cancelled;
-            }
-            if cancel.is_cancelled() {
-                let _ =
-                    save_interrupt_checkpoint_if_paused(config.as_ref(), task, &hls_states).await;
-                return TaskRunOutcome::Cancelled;
-            }
-            let current = match tasks.get(&task.id) {
-                Ok(t) => t,
-                Err(e) => return TaskRunOutcome::Failed(e),
-            };
-            if current.status == TaskStatus::Paused || cancel.is_cancelled() {
-                let _ = save_interrupt_checkpoint(config.as_ref(), task, &hls_states).await;
-                return TaskRunOutcome::Cancelled;
-            }
-            if current.status != TaskStatus::Running {
+            if cancel.is_cancelled() || current.status != TaskStatus::Running {
                 return TaskRunOutcome::Cancelled;
             }
             if let Err(e) = tasks.complete_download(&task.id, &path_str, &library_item_id) {
@@ -716,67 +656,26 @@ async fn run_one_task(
             emit_download_log(config.as_ref(), &task.id, "下载完成");
             TaskRunOutcome::Success
         }
-        Err(e) => {
-            if cancel.is_cancelled() {
-                let _ =
-                    save_interrupt_checkpoint_if_paused(config.as_ref(), task, &hls_states).await;
-                TaskRunOutcome::Cancelled
-            } else {
-                classify_error(e)
-            }
-        }
+        Err(e) => classify_error(e),
     }
 }
 
-async fn save_interrupt_checkpoint_if_paused(
-    config: &WorkerConfig,
-    task: &DownloadTask,
-    hls_states: &HlsStatesMap,
-) -> Result<(), EngineError> {
-    let tasks_path = config.data_dir.join("tasks.db");
-    let should_save = TaskStore::open(&tasks_path)?
-        .get(&task.id)
-        .map(|t| matches!(t.status, TaskStatus::Paused | TaskStatus::Queued))
-        .unwrap_or(false);
-    if should_save {
-        save_interrupt_checkpoint(config, task, hls_states).await?;
-    }
-    Ok(())
-}
-
-async fn save_failure_checkpoint(
-    config: &WorkerConfig,
-    task: &DownloadTask,
-    hls_states: &HlsStatesMap,
-) -> Result<(), EngineError> {
-    persist_download_checkpoint(config, task, hls_states, None).await
-}
-
-async fn save_interrupt_checkpoint(
-    config: &WorkerConfig,
-    task: &DownloadTask,
-    hls_states: &HlsStatesMap,
-) -> Result<(), EngineError> {
-    persist_download_checkpoint(config, task, hls_states, Some(TaskStatus::Paused)).await
-}
-
+// Flush once, after the old download has stopped and before releasing in_flight.
 async fn persist_download_checkpoint(
     config: &WorkerConfig,
     task: &DownloadTask,
     hls_states: &HlsStatesMap,
-    interrupt_status: Option<TaskStatus>,
+    publish: bool,
 ) -> Result<(), EngineError> {
-    let mut store = TaskStore::open(&config.data_dir.join("tasks.db"))?;
+    let store = TaskStore::open(&config.data_dir.join("tasks.db"))?;
 
     let state = hls_states.lock().await.get(&task.id).cloned();
     if let Some(state) = state {
         let snapshot = state.lock().await;
         if let Some(checkpoint) = snapshot.to_checkpoint() {
             let progress = snapshot.segments_done.len() as u64;
-            store.save_checkpoint(&task.id, &checkpoint)?;
-            if let Some(status) = interrupt_status {
-                let total_bytes = store.get(&task.id)?.total_bytes;
-                worker_update_progress(&store, config, &task.id, progress, total_bytes, status)?;
+            if store.record_worker_checkpoint(&task.id, &checkpoint, progress)? && publish {
+                emit_task_updated(config, &store, &task.id);
             }
         }
         return Ok(());
@@ -813,10 +712,8 @@ async fn persist_download_checkpoint(
                 bytes_done,
             },
         };
-        store.save_checkpoint(&task.id, &checkpoint)?;
-        if let Some(status) = interrupt_status {
-            let total_bytes = store.get(&task.id)?.total_bytes;
-            worker_update_progress(&store, config, &task.id, bytes_done, total_bytes, status)?;
+        if store.record_worker_checkpoint(&task.id, &checkpoint, bytes_done)? && publish {
+            emit_task_updated(config, &store, &task.id);
         }
     }
 
@@ -930,6 +827,57 @@ mod tests {
     use super::*;
     use crate::download::paths::{output_filename, sanitize_filename};
     use crate::tasks::TaskStore;
+
+    #[test]
+    fn queue_late_checkpoint_does_not_undo_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = crate::Engine::open(dir.path()).unwrap();
+        let id = engine
+            .enqueue_single("test", "https://example.test/v.mp4", None, None, None)
+            .unwrap();
+        let store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+        let checkpoint = Checkpoint {
+            version: 1,
+            body: CheckpointBody::Mp4 {
+                temp_dir: "temp".into(),
+                part_path: "part".into(),
+                bytes_done: 50,
+            },
+        };
+        assert!(store
+            .record_worker_checkpoint(&id, &checkpoint, 50)
+            .unwrap());
+        engine.cancel_task(&id).unwrap();
+        assert!(!store
+            .record_worker_checkpoint(&id, &checkpoint, 50)
+            .unwrap());
+        assert!(store.load_checkpoint(&id).unwrap().is_none());
+        assert_eq!(store.get(&id).unwrap().progress_bytes, 0);
+    }
+
+    #[test]
+    fn queue_late_segment_does_not_restart_paused_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = crate::Engine::open(dir.path()).unwrap();
+        let id = engine
+            .enqueue_single("test", "https://example.test/v.m3u8", None, None, None)
+            .unwrap();
+        let mut store = TaskStore::open(&dir.path().join("tasks.db")).unwrap();
+        let config = crate::download::runtime::worker_config(
+            dir.path().to_owned(),
+            engine.media_dir(),
+            1,
+            None,
+            None,
+            None,
+        );
+        store
+            .set_task_status(&id, TaskStatus::Paused, None)
+            .unwrap();
+        let _ = worker_update_progress(&store, &config, &id, 10, 20);
+        assert_eq!(store.get(&id).unwrap().status, TaskStatus::Paused);
+        assert!(store.complete_download(&id, "path", "item").is_err());
+    }
 
     #[test]
     fn sanitize_url_for_log_strips_query() {

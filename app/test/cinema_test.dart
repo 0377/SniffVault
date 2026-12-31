@@ -228,6 +228,40 @@ void main() {
   });
 
   testWidgets(
+    'late progress cannot replace a paused row or contribute to total speed',
+    (t) async {
+      await start(t, const Size(390, 660));
+      final scope = ProviderScope.containerOf(
+        t.element(find.byType(MaterialApp)),
+      );
+      final repo = scope.read(engineRepositoryProvider) as FakeEngineRepository;
+      DownloadTask task(TaskStatus status) => DownloadTask(
+        id: 'a',
+        title: '电影',
+        sourceUrl: 'https://example.org/a.mp4',
+        status: status,
+        progressBytes: 100000,
+        totalBytes: 300000,
+        createdAtMs: 1,
+        updatedAtMs: 2,
+      );
+      repo.tasks = [task(TaskStatus.paused)];
+      scope.invalidate(tasksProvider);
+      await t.tap(find.text('任务'));
+      await t.pumpAndSettle();
+      scope.read(progressProvider.notifier).state = {
+        'a': (task: task(TaskStatus.running), speed: 1048576),
+      };
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TaskTile>(find.byType(TaskTile)).task.status,
+        TaskStatus.paused,
+      );
+      expect(find.textContaining('/s'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'speed updates only replace the active row, preserve log state and shelf offset',
     (t) async {
       await start(t, const Size(390, 660));

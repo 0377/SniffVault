@@ -4,6 +4,7 @@ import 'package:video_sniffing/engine/models/download_task.dart';
 import 'package:video_sniffing/engine/models/task_event.dart';
 import 'package:video_sniffing/engine/models/task_status.dart';
 import 'package:video_sniffing/providers/download_coordinator.dart';
+import 'package:video_sniffing/providers/tasks_provider.dart';
 
 import 'fakes/fake_engine_repository.dart';
 
@@ -16,6 +17,58 @@ class _RecordingRepo extends FakeEngineRepository {
 }
 
 void main() {
+  test('only a media playlist path uses segment progress', () {
+    bool segments(String url) => usesSegments(
+      DownloadTask(
+        id: 'clip',
+        title: 'clip',
+        sourceUrl: 'https://example/watch',
+        resolvedMediaUrl: url,
+        status: TaskStatus.running,
+        progressBytes: 0,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      ),
+    );
+    expect(segments('https://example/a.M3U8?token=x#t'), isTrue);
+    expect(segments('https://example/a.m3u8/clip.mp4'), isFalse);
+    expect(segments('https://example/a.m3u8.webm'), isFalse);
+    expect(segments('https://example/a.mp4#clip.m3u8'), isFalse);
+  });
+
+  test('waiting for sniff under a running group does not start a worker', () {
+    final repo = _RecordingRepo(
+      tasks: const [
+        DownloadTask(
+          id: 'p',
+          title: 'show',
+          sourceUrl: '',
+          status: TaskStatus.running,
+          progressBytes: 0,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+        ),
+        DownloadTask(
+          id: 'a',
+          parentId: 'p',
+          title: 'episode',
+          sourceUrl: 'https://example/watch',
+          status: TaskStatus.needsSniff,
+          progressBytes: 0,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+        ),
+      ],
+    );
+    final coordinator = DownloadCoordinator.forTest(
+      repo,
+      onInvalidateTasks: () {},
+      onInvalidateLibrary: () {},
+    );
+    addTearDown(coordinator.dispose);
+    expect(repo.startCalls, 0);
+  });
+
   test(
     'running events coalesce and completion immediately supersedes progress',
     () async {

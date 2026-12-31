@@ -54,6 +54,7 @@ impl Engine {
         settings::prepare_media_dir(&data_dir, &settings.media_dir)?;
         let library = LibraryStore::open(&data_dir.join("library.db"))?;
         let tasks = TaskStore::open(&data_dir.join("tasks.db"))?;
+        tasks.repair_cancelled_groups()?;
         Ok(Self {
             data_dir,
             settings,
@@ -290,18 +291,16 @@ impl Engine {
         let (task_event_tx, task_event_rx) = mpsc::channel();
         let media_dir = self.media_dir();
         for task in self.tasks.list_all()? {
-            if matches!(task.status, TaskStatus::Running | TaskStatus::Paused) {
+            if !task.source_url.is_empty()
+                && matches!(task.status, TaskStatus::Running | TaskStatus::Paused)
+            {
                 Self::reconcile_interrupted_task(
                     &mut self.tasks,
                     &media_dir,
                     &task,
                     Some(&task_event_tx),
                 )?;
-                self.tasks
-                    .set_task_status(&task.id, TaskStatus::Queued, None)?;
-                if let Some(parent_id) = &task.parent_id {
-                    let _ = self.tasks.sync_parent_status(parent_id);
-                }
+                self.tasks.transition(&task.id, TaskStatus::Queued, None)?;
             }
         }
         self.pending_task_event_tx = Some(task_event_tx);
@@ -351,16 +350,20 @@ impl Engine {
     }
 
     pub fn pause_task(&mut self, task_id: &str) -> Result<(), EngineError> {
+        let task = self.tasks.get(task_id)?;
+        if task.source_url.is_empty()
+            || !matches!(task.status, TaskStatus::Queued | TaskStatus::Running)
+        {
+            return Err(EngineError::InvalidArg("task is not active".into()));
+        }
         if let Some(runtime) = &self.download {
             runtime.send_command(DownloadCommand::Pause {
                 task_id: task_id.to_string(),
             })?;
         } else {
-            let task = self.tasks.get(task_id)?;
             let media_dir = self.media_dir();
             Self::reconcile_interrupted_task(&mut self.tasks, &media_dir, &task, None)?;
-            self.tasks
-                .set_task_status(task_id, TaskStatus::Paused, None)?;
+            self.tasks.transition(task_id, TaskStatus::Paused, None)?;
         }
         Ok(())
     }
@@ -375,7 +378,7 @@ impl Engine {
                 "media_url must not be empty".into(),
             ));
         }
-        let tx = self.tasks.begin_retry()?;
+        let tx = self.tasks.begin_write()?;
         let task = self.tasks.get(task_id)?;
         let allowed = task.status == TaskStatus::NeedsSniff
             || (task.status == TaskStatus::Failed
@@ -402,26 +405,27 @@ impl Engine {
 
     pub fn resume_task(&mut self, task_id: &str) -> Result<(), EngineError> {
         let task = self.tasks.get(task_id)?;
-        if task.status == TaskStatus::NeedsSniff {
-            return Err(EngineError::InvalidArg(
-                "cannot resume task in needs_sniff status".into(),
-            ));
+        if task.source_url.is_empty()
+            || (task.status != TaskStatus::Paused
+                && !(self.download.is_some()
+                    && matches!(task.status, TaskStatus::Running | TaskStatus::Queued)))
+        {
+            return Err(EngineError::InvalidArg("task is not paused".into()));
         }
         if let Some(runtime) = &self.download {
             runtime.send_command(DownloadCommand::Resume {
                 task_id: task_id.to_string(),
             })?;
         } else {
-            self.tasks
-                .set_task_status(task_id, TaskStatus::Queued, None)?;
+            self.tasks.transition(task_id, TaskStatus::Queued, None)?;
         }
         Ok(())
     }
 
     pub fn retry_task(&mut self, task_id: &str, new_url: Option<&str>) -> Result<(), EngineError> {
-        let tx = self.tasks.begin_retry()?;
+        let tx = self.tasks.begin_write()?;
         let task = self.tasks.get(task_id)?;
-        if task.status != TaskStatus::Failed {
+        if task.source_url.is_empty() || task.status != TaskStatus::Failed {
             return Err(EngineError::InvalidArg(
                 "task must be in failed status".into(),
             ));
@@ -464,8 +468,9 @@ impl Engine {
     }
 
     pub fn restore_task(&mut self, task_id: &str) -> Result<(), EngineError> {
+        let tx = self.tasks.begin_write()?;
         let task = self.tasks.get(task_id)?;
-        if task.status != TaskStatus::Cancelled {
+        if task.source_url.is_empty() || task.status != TaskStatus::Cancelled {
             return Err(EngineError::InvalidArg(
                 "task must be in cancelled status".into(),
             ));
@@ -483,28 +488,33 @@ impl Engine {
             .set_task_status(task_id, new_status, error_message)?;
 
         if let Some(parent_id) = &task.parent_id {
-            let _ = self.tasks.sync_parent_status(parent_id);
+            self.tasks.sync_parent_status(parent_id)?;
         }
-
-        if new_status == TaskStatus::Queued {
-            if let Some(runtime) = &self.download {
-                runtime.send_command(DownloadCommand::Resume {
-                    task_id: task_id.to_string(),
-                })?;
-            }
-        }
+        tx.commit()?;
 
         Ok(())
     }
 
     pub fn cancel_task(&mut self, task_id: &str) -> Result<(), EngineError> {
+        let task = self.tasks.get(task_id)?;
+        if task.source_url.is_empty()
+            || !matches!(
+                task.status,
+                TaskStatus::Queued
+                    | TaskStatus::Running
+                    | TaskStatus::Paused
+                    | TaskStatus::NeedsSniff
+            )
+        {
+            return Err(EngineError::InvalidArg("task cannot be cancelled".into()));
+        }
         if let Some(runtime) = &self.download {
             runtime.send_command(DownloadCommand::Cancel {
                 task_id: task_id.to_string(),
             })?;
         } else {
             self.tasks
-                .set_task_status(task_id, TaskStatus::Cancelled, None)?;
+                .transition(task_id, TaskStatus::Cancelled, None)?;
             crate::download::worker::cleanup_download_temp(&self.media_dir(), task_id);
         }
         Ok(())
