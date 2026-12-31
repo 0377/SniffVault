@@ -6,7 +6,7 @@
 
 ## 0.2.2
 
-本版包含 0.2.1 的功能更新，并修复 Android 发布构建。Android 工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，与 Flutter 3.50.4 模板一致。
+本版包含 0.2.1 的功能更新，并修复 Android 发布构建。Android 工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，与 Flutter 3.50.4 模板一致。请使用 JDK 21 运行 Gradle 和发布版 Lint 检查，应用的 Java 编译目标仍为 17。
 
 本版升级会在首次打开片库时为同名同季的重复剧集添加「（副本 N）」后缀，未填季数也适用。保留所有分集、文件、海报和进度。升级前建议备份应用数据目录。重命名不会覆盖已有同名同季剧集，确认需要后可在详情页手动合并副本。
 
