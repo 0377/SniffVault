@@ -210,13 +210,23 @@ download_btbn() {
       fi
       ;;
     *.zip)
-      if command -v unzip >/dev/null 2>&1; then
-        unzip -q "${tmpdir}/${archive_name}" -d "${tmpdir}"
+      if command -v unzip >/dev/null 2>&1 &&
+         unzip -q "${tmpdir}/${archive_name}" -d "${tmpdir}"; then
+        :
       elif command -v powershell.exe >/dev/null 2>&1; then
-        powershell.exe -NoProfile -Command \
-          "Expand-Archive -Path '${tmpdir}/${archive_name}' -DestinationPath '${tmpdir}' -Force"
+        # PowerShell cannot resolve Git Bash /tmp paths embedded in -Command.
+        local win_tmpdir
+        if ! win_tmpdir="$(cygpath -aw "${tmpdir}")" ||
+           ! FFMPEG_ZIP_DIR="${win_tmpdir}" powershell.exe -NoProfile -NonInteractive -Command '
+             $ErrorActionPreference = "Stop"
+             $archive = Join-Path $env:FFMPEG_ZIP_DIR "ffmpeg.zip"
+             Expand-Archive -LiteralPath $archive -DestinationPath $env:FFMPEG_ZIP_DIR -Force
+           '; then
+          rm -rf "${tmpdir}"
+          return 1
+        fi
       else
-        echo "未找到 unzip 或 powershell，无法解压 ${archive_name}" >&2
+        echo "unzip 无法解压 ${archive_name}，且未找到 PowerShell" >&2
         rm -rf "${tmpdir}"
         return 1
       fi

@@ -77,6 +77,12 @@ jobs:
           flutter pub get
           flutter test
 
+      - name: Flutter UI with native playback and resume (U1-U3)
+        if: runner.os == 'Windows'
+        working-directory: app
+        timeout-minutes: 30
+        run: flutter test --no-pub integration_test/ui_test.dart -d windows
+
   flutter-integration:
     name: flutter-integration (${{ matrix.suite }})
     needs: fmt
@@ -125,6 +131,10 @@ jobs:
             flutter test integration_test/library_poster_test.dart -d macos
           elif [ "${{ matrix.suite }}" = "library_settings_retry" ]; then
             flutter test integration_test/library_settings_retry_test.dart -d macos
+          elif [ "${{ matrix.suite }}" = "ui" ]; then
+            # The headless macOS runner exits inside media_kit. Windows runs the native player.
+            flutter test integration_test/ui_test.dart -d macos --dart-define=INTEGRATION_SKIP_PLAYER=true
           else
-            flutter test integration_test/ui_test.dart -d macos
+            echo "Unknown integration suite: ${{ matrix.suite }}" >&2
+            exit 1
           fi

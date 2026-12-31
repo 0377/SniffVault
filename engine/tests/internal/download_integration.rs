@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use support::engine_download::{
     interruptible_mp4_fixture_bytes, output_contains_ftyp, task_by_title,
-    wait_for_any_running_or_progress, wait_for_hls_segment_file, wait_for_task,
-    wait_for_task_failed, EngineFixture,
+    wait_for_hls_segment_file, wait_for_mp4_part, wait_for_task, wait_for_task_failed,
+    EngineFixture,
 };
 use support::fixture_server;
 use support::hls_fixture::{build_multi_segment_hls_fixture, fixtures_hls_dir};
@@ -649,58 +649,74 @@ fn pause_and_cancel() {
             .unwrap();
         fx.engine.start_downloads().unwrap();
 
-        if wait_for_any_running_or_progress(&fx.engine, &pause_task_id, Duration::from_secs(5))
-            .await
-        {
-            fx.engine.pause_task(&pause_task_id).unwrap();
-            wait_for_task(
-                &fx.engine,
-                &pause_task_id,
-                TaskStatus::Paused,
-                Duration::from_secs(10),
-            )
-            .await;
+        let pause_part = fx
+            .media_dir()
+            .join(".dl")
+            .join(&pause_task_id)
+            .join("pause-me.mp4.part");
+        wait_for_mp4_part(
+            &fx.engine,
+            &pause_task_id,
+            &pause_part,
+            Duration::from_secs(5),
+        )
+        .await;
+        fx.engine.pause_task(&pause_task_id).unwrap();
+        wait_for_task(
+            &fx.engine,
+            &pause_task_id,
+            TaskStatus::Paused,
+            Duration::from_secs(10),
+        )
+        .await;
 
-            let temp = fx.media_dir().join(".dl").join(&pause_task_id);
-            assert!(temp.exists(), "paused task should keep temp dir");
+        assert!(
+            pause_part.metadata().unwrap().len() > 0,
+            "pause should keep downloaded bytes"
+        );
 
-            fx.engine
-                .drain_downloads_for_test(Duration::from_secs(5))
-                .unwrap();
-            fx.engine.resume_task(&pause_task_id).unwrap();
-            wait_for_task(
-                &fx.engine,
-                &pause_task_id,
-                TaskStatus::Completed,
-                Duration::from_secs(60),
-            )
-            .await;
-        } else {
-            panic!("download finished before pause could be tested");
-        }
+        fx.engine
+            .drain_downloads_for_test(Duration::from_secs(5))
+            .unwrap();
+        fx.engine.resume_task(&pause_task_id).unwrap();
+        wait_for_task(
+            &fx.engine,
+            &pause_task_id,
+            TaskStatus::Completed,
+            Duration::from_secs(60),
+        )
+        .await;
 
         // Cancel path: start another download and cancel it.
         let cancel_task_id = fx
             .engine
             .enqueue_single("cancel-me", &url, None, None, None)
             .unwrap();
-        if wait_for_any_running_or_progress(&fx.engine, &cancel_task_id, Duration::from_secs(5))
-            .await
-        {
-            fx.engine.cancel_task(&cancel_task_id).unwrap();
-            wait_for_task(
-                &fx.engine,
-                &cancel_task_id,
-                TaskStatus::Cancelled,
-                Duration::from_secs(10),
-            )
-            .await;
+        let temp = fx.media_dir().join(".dl").join(&cancel_task_id);
+        wait_for_mp4_part(
+            &fx.engine,
+            &cancel_task_id,
+            &temp.join("cancel-me.mp4.part"),
+            Duration::from_secs(5),
+        )
+        .await;
+        fx.engine.cancel_task(&cancel_task_id).unwrap();
+        wait_for_task(
+            &fx.engine,
+            &cancel_task_id,
+            TaskStatus::Cancelled,
+            Duration::from_secs(10),
+        )
+        .await;
 
-            let temp = fx.media_dir().join(".dl").join(&cancel_task_id);
-            assert!(!temp.exists(), "cancelled task should remove temp dir");
-        } else {
-            panic!("download finished before cancel could be tested");
-        }
+        // Cancellation commits before filesystem cleanup. Check both while the worker is live.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while temp.try_exists().unwrap() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("cancelled task should remove temp dir");
 
         fx.engine.stop_downloads().unwrap();
     });

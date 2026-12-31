@@ -21,11 +21,6 @@ import 'test_pump.dart';
 String? _activeDataDir;
 HttpServer? _fixtureServer;
 
-const _skipPlayer = bool.fromEnvironment(
-  'INTEGRATION_SKIP_PLAYER',
-  defaultValue: false,
-);
-
 Future<String> _createIsolatedDataDir(String label) async {
   final temp = await getTemporaryDirectory();
   final dir = Directory(
@@ -347,6 +342,22 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
     timeout: const Duration(seconds: 5),
   );
 
+  final savedMs = await _verifyReopenedProgress(tester, title);
+  await tester.tap(find.text('继续播放'));
+  final resumed = await _waitForPlayer(tester);
+  await _pumpUntilCondition(
+    tester,
+    () => resumed.state.position.inMilliseconds > 0,
+  );
+  expect(resumed.state.position.inMilliseconds, closeTo(savedMs, 500));
+  tester.widget<IconButton>(find.byKey(const Key('player_back'))).onPressed!();
+  await _pumpUntilCondition(
+    tester,
+    () => find.byType(Video).evaluate().isEmpty,
+  );
+}
+
+Future<int> _verifyReopenedProgress(WidgetTester tester, String title) async {
   final repo = _testRepo(tester);
   final items = repo
       .listLibrary()
@@ -370,21 +381,7 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
   expect(restored.positionMs, greaterThanOrEqualTo(1200));
   expect(restored.positionMs, lessThan(restored.durationMs!));
   expect(restored.durationMs, episodes.first.durationMs);
-  await tester.tap(find.text('继续播放'));
-  final resumed = await _waitForPlayer(tester);
-  await _pumpUntilCondition(
-    tester,
-    () => resumed.state.position.inMilliseconds > 0,
-  );
-  expect(
-    resumed.state.position.inMilliseconds,
-    closeTo(restored.positionMs, 500),
-  );
-  tester.widget<IconButton>(find.byKey(const Key('player_back'))).onPressed!();
-  await _pumpUntilCondition(
-    tester,
-    () => find.byType(Video).evaluate().isEmpty,
-  );
+  return restored.positionMs;
 }
 
 typedef LibraryReadyCallback =
@@ -393,6 +390,7 @@ typedef LibraryReadyCallback =
 Future<void> runAppUiSmokeFlow(
   WidgetTester tester, {
   bool stopBeforePlay = false,
+  bool headless = false,
   LibraryReadyCallback? onLibraryReady,
 }) async {
   await _startFixtureServer();
@@ -430,8 +428,16 @@ Future<void> runAppUiSmokeFlow(
       return;
     }
 
-    if (stopBeforePlay || _skipPlayer) {
+    if (stopBeforePlay || headless) {
       await _openLibraryDetailForTitle(tester, title);
+      if (headless) {
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+        );
+        final host = await scope.read(engineHostProvider.future);
+        host.recordPlayback(episodes.single.id, 1200, 3000);
+        expect(await _verifyReopenedProgress(tester, title), 1200);
+      }
       return;
     }
 

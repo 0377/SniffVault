@@ -13,12 +13,17 @@ void main() {
     tester,
   ) async {
     final dataDir = Directory.systemTemp.createTempSync('u11d');
-    final host = await EngineHost.open(dataDir.path);
+    const taskId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const newUrl = 'https://new.example/good.mp4';
+    final dbPath = '${dataDir.path}/tasks.db';
+
+    // Dart and the engine bundle separate SQLite libraries. Close each owner
+    // before the other opens the WAL database, including during fixture setup.
+    final bootstrap = await EngineHost.open(dataDir.path);
+    bootstrap.dispose();
+    final db = sqlite3.open(dbPath);
     try {
-      const taskId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-      final db = sqlite3.open('${dataDir.path}/tasks.db');
-      try {
-        db.execute('''
+      db.execute('''
 INSERT INTO download_tasks (
   id, parent_id, season, title, source_url, quality_label, status,
   progress_bytes, total_bytes, error_message, output_path,
@@ -33,29 +38,33 @@ INSERT INTO download_tasks (
   '{"media_url":"https://cdn.example/old.m3u8"}'
 );
 ''');
-      } finally {
-        db.close();
-      }
+    } finally {
+      db.close();
+    }
 
-      host.retryTask(taskId, newUrl: 'https://new.example/good.mp4');
-
+    final host = await EngineHost.open(dataDir.path);
+    try {
+      host.retryTask(taskId, newUrl: newUrl);
       final task = host.listTasks().firstWhere((t) => t.id == taskId);
       expect(task.status, TaskStatus.queued);
-      expect(task.sourceUrl, 'https://new.example/good.mp4');
+      expect(task.sourceUrl, newUrl);
       expect(task.resolvedMediaUrl, isNull);
       expect(task.progressBytes, 0);
-
-      final db2 = sqlite3.open('${dataDir.path}/tasks.db');
-      try {
-        final checkpoint = db2.select(
-          "SELECT checkpoint_json FROM download_tasks WHERE id='$taskId'",
-        );
-        expect(checkpoint.first.columnAt(0), isNull);
-      } finally {
-        db2.close();
-      }
     } finally {
       host.dispose();
+    }
+
+    final persisted = sqlite3.open(dbPath, mode: OpenMode.readOnly);
+    try {
+      final row = persisted.select(
+        'SELECT status, source_url, checkpoint_json FROM download_tasks WHERE id=?',
+        [taskId],
+      ).single;
+      expect(row['status'], 'queued');
+      expect(row['source_url'], newUrl);
+      expect(row['checkpoint_json'], isNull);
+    } finally {
+      persisted.close();
     }
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

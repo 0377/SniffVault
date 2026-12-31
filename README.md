@@ -46,6 +46,8 @@ MP4 和 WebM 直链无需服务器支持 HEAD。断点续传时校验返回的�
 
 合并到 `main` 前须通过 GitHub Actions：**fmt**（ubuntu）、**test + clippy**（Linux / macOS / Windows 三平台）、**flutter-test**（macOS / Windows 单元测试）、**flutter-integration**（macOS 引擎 FFI、UI、深链 U8、投送 U10、浏览 U6、片库删除 U11、片库合并 U11b、片库海报 U11c 与设置/失败重试 U11d 集成冒烟，并行 job）。
 
+macOS 无头 CI 验证下载入库和写入进度后重开的续播入口。Windows CI 在单元测试后运行完整 U1–U3，使用真实播放器检查暂停、返回和重开后的播放位置。
+
 本地可运行与 CI 相同检查：
 
 ```bash
@@ -84,11 +86,12 @@ flutter build macos --debug
 
 # FFI 集成冒烟（需 macOS 设备；CI 在独立 job 中各跑一次）
 flutter test integration_test/engine_smoke_test.dart -d macos
-flutter test integration_test/ui_test.dart -d macos
+flutter test integration_test/ui_test.dart -d macos --dart-define=INTEGRATION_SKIP_PLAYER=true
 flutter test integration_test/deep_link_test.dart -d macos
 flutter test integration_test/cast_test.dart -d macos
-# 完整 UI 流程（含播放器，本地有 GUI 时）
-# flutter test integration_test/ui_test.dart -d macos
+# 完整 UI 流程（含播放器，Windows CI 或本地有 GUI 时）
+flutter test integration_test/ui_test.dart -d windows
+# 在有 GUI 的 Mac 上使用 flutter test integration_test/ui_test.dart -d macos
 
 # 浏览 U6 门禁（本地交付必须通过，不要 skip）
 flutter test integration_test/browse_test.dart -d macos

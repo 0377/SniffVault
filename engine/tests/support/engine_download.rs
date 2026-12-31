@@ -100,11 +100,12 @@ pub async fn wait_for_hls_segment_file(
     }
 }
 
-pub async fn wait_for_any_running_or_progress(
+pub async fn wait_for_mp4_part(
     engine: &Engine,
     task_id: &str,
+    part: &std::path::Path,
     timeout: Duration,
-) -> bool {
+) {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         let task = engine
@@ -117,13 +118,17 @@ pub async fn wait_for_any_running_or_progress(
             task.status,
             TaskStatus::Completed | TaskStatus::Cancelled | TaskStatus::Failed
         ) {
-            return false;
+            panic!(
+                "task {task_id} ended before interruption: {:?} {:?}",
+                task.status, task.error_message
+            );
         }
-        if task.status == TaskStatus::Running || task.progress_bytes > 0 {
-            return true;
+        // Running is committed before the worker opens the temporary file.
+        if part.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+            return;
         }
         if tokio::time::Instant::now() > deadline {
-            return false;
+            panic!("timeout waiting for bytes in {}", part.display());
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
