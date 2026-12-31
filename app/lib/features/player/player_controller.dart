@@ -34,3 +34,8 @@ class PlaybackProgress {
     _lastSavedMs = positionMs;
   }
 }
+
+int seekTarget(int current, int delta, int duration) =>
+    (current + delta).clamp(0, duration);
+int resumeAt(int position, int? duration) =>
+    duration != null && duration > 0 && position >= duration ? 0 : position;

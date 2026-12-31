@@ -1,3 +1,4 @@
+import 'package:video_sniffing/providers/engine_repository.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -313,6 +314,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       _batchSniffSession = null;
     });
     ref.read(batchSniffParentIdProvider.notifier).state = null;
+    ref.invalidate(taskSnapshotProvider);
     ref.invalidate(tasksProvider);
     if (context.mounted) {
       context.go('/tasks');
@@ -323,6 +325,20 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       _batchSniffStarted &&
       _batchSniffCurrent != null &&
       _batchSniffTotal != null;
+
+  Future<void> _stopLoad() async {
+    try {
+      await _controller?.runJavaScript('window.stop();');
+      if (mounted) setState(() => _pageLoading = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadError = '无法停止加载，请重试';
+          _pageLoading = false;
+        });
+      }
+    }
+  }
 
   Future<void> _retryLoad() async {
     setState(() => _loadError = null);
@@ -423,8 +439,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   void _showEngineError(EngineException e) {
     final message = presentEngineError(e);
     if (message != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -497,6 +514,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
               onBack: () => _controller?.goBack(),
               onForward: () => _controller?.goForward(),
               onReload: _retryLoad,
+              onStop: _pageLoading && !batchSniffActive && _loadError == null
+                  ? _stopLoad
+                  : null,
               onResolvePage: _onResolvePage,
             ),
             if (batchSniffActive)
@@ -531,10 +551,24 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   ? const SizedBox.shrink()
                   : WebViewWidget(controller: controller),
             ),
-            SniffCandidateList(
-              candidates: session.candidates,
-              onSelect: _onSelectCandidate,
-            ),
+            if (session.candidates.isNotEmpty &&
+                MediaQuery.viewInsetsOf(context).bottom == 0)
+              Material(
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: SniffCandidateList(
+                      candidates: session.candidates,
+                      onSelect: _onSelectCandidate,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -566,9 +600,11 @@ class BrowseWizardPage extends ConsumerWidget {
         auth: args.auth,
         defaultQualityLabel: settings.defaultQualityLabel,
         resolveHls: (url) => repo.resolveUrl(url, opts: opts),
-        enqueueSingle: repo.enqueueSingle,
-        enqueueEpisodes: repo.enqueueEpisodes,
+        enqueueSingle: repo.enqueueSingleAsync,
+        enqueueEpisodes: repo.enqueueEpisodesAsync,
         onEnqueue: (_) async {
+          ref.invalidate(taskSnapshotProvider);
+          ref.invalidate(tasksProvider);
           ref.read(downloadCoordinatorProvider).ensureDownloads();
           if (!context.mounted) {
             return;

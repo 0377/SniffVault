@@ -1,3 +1,5 @@
+import 'package:video_sniffing/engine/engine_host.dart';
+import 'package:video_sniffing/engine/models/ffi_response.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,10 +22,7 @@ const _failedTask = DownloadTask(
   updatedAtMs: 1,
 );
 
-Widget _scope({
-  required FakeEngineRepository fake,
-  required Widget child,
-}) {
+Widget _scope({required FakeEngineRepository fake, required Widget child}) {
   return ProviderScope(
     overrides: [
       engineHostProvider.overrideWith((ref) async {
@@ -37,7 +36,27 @@ Widget _scope({
   );
 }
 
+class _FailedAction extends FakeEngineRepository {
+  _FailedAction() : super(tasks: [_failedTask]);
+  @override
+  void retryTask(String taskId, {String? newUrl}) {
+    throw EngineException(const FfiError(kind: 'not_found', message: 'gone'));
+  }
+}
+
 void main() {
+  testWidgets('failed task command keeps list usable and explains why', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _scope(fake: _FailedAction(), child: const TasksScreen()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('找不到对应内容'), findsOneWidget);
+    expect(find.byTooltip('重试'), findsOneWidget);
+  });
   testWidgets('W9d-4b edit url dialog calls retryTask with newUrl', (
     tester,
   ) async {

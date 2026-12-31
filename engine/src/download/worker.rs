@@ -2,7 +2,7 @@ use crate::download::checkpoint::{Checkpoint, CheckpointBody};
 use crate::download::ffmpeg::FfmpegLocator;
 use crate::download::hls::{download_hls_to_mp4, HlsContext, HlsDownloadState};
 use crate::download::http::HttpClient;
-use crate::download::mp4::{download_mp4, mp4_part_path, Mp4Context};
+use crate::download::mp4::{download_mp4_reporting, mp4_part_path, Mp4Context};
 use crate::download::paths::output_filename;
 use crate::download::scheduler::Scheduler;
 use crate::error::EngineError;
@@ -594,7 +594,17 @@ async fn run_one_task(
             http: &http,
             temp_dir: &temp_dir,
         };
-        download_mp4(&ctx, &media_url, &output_path, checkpoint).await
+        download_mp4_reporting(&ctx, &media_url, &output_path, checkpoint, |done, total| {
+            if !cancel.is_cancelled() {
+                let mut sample = task.clone();
+                sample.status = TaskStatus::Running;
+                sample.progress_bytes = done;
+                sample.total_bytes = total;
+                sample.updated_at_ms = now_ms();
+                emit_task_event(config.as_ref(), TaskEventKind::TaskUpdated, Some(sample));
+            }
+        })
+        .await
     };
 
     if cancel.is_cancelled() {

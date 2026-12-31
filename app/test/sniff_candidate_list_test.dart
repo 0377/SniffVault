@@ -8,6 +8,33 @@ Widget _wrap(Widget child) {
 }
 
 void main() {
+  testWidgets(
+    'candidate panel collapses without showing tokens and delivers the original URL',
+    (t) async {
+      const url =
+          'https://login:pw@example.org/stream.m3u8?sig=test-credential#fragment';
+      ResourceCandidate? selected;
+      await t.pumpWidget(
+        _wrap(
+          SniffCandidateList(
+            candidates: const [
+              ResourceCandidate(id: '1', url: url, kind: MediaKind.hls),
+            ],
+            onSelect: (v) => selected = v,
+          ),
+        ),
+      );
+      expect(find.textContaining('test-credential'), findsNothing);
+      expect(find.textContaining('login:'), findsNothing);
+      await t.tap(find.text('嗅探候选 1'));
+      await t.pumpAndSettle();
+      expect(find.byType(ListTile), findsNothing);
+      await t.tap(find.text('嗅探候选 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('https://example.org/stream.m3u8'));
+      expect(selected?.url, url);
+    },
+  );
   testWidgets('empty list shrinks to nothing', (tester) async {
     await tester.pumpWidget(
       _wrap(SniffCandidateList(candidates: const [], onSelect: (_) {})),

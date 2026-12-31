@@ -1,3 +1,5 @@
+import 'features/tv/tv_library_grid.dart';
+import 'providers/device_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,8 @@ import 'package:video_sniffing/features/settings/settings_screen.dart';
 import 'package:video_sniffing/features/tasks/tasks_screen.dart';
 import 'package:video_sniffing/shell/shell_selector.dart';
 
+import 'ui/app_theme.dart';
+
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -19,7 +23,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/library',
     routes: [
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: (context, shell, branches) =>
+            _BranchStack(index: shell.currentIndex, branches: branches),
         builder: (context, state, navigationShell) =>
             ShellSelector(navigationShell: navigationShell),
         branches: [
@@ -27,12 +33,40 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/library',
-                builder: (_, _) => const LibraryScreen(),
+                builder: (_, _) => Consumer(
+                  builder: (context, ref, _) =>
+                      ref.watch(isTelevisionProvider).valueOrNull == true
+                      ? const TvLibraryGrid()
+                      : const _LibraryBackdrop(),
+                ),
                 routes: [
                   GoRoute(
                     path: ':itemId',
-                    builder: (_, state) => LibraryDetailScreen(
-                      itemId: state.pathParameters['itemId']!,
+                    pageBuilder: (context, state) => CustomTransitionPage<void>(
+                      key: state.pageKey,
+                      transitionDuration: Cinema.motion(context, Cinema.enter),
+                      reverseTransitionDuration: Cinema.motion(
+                        context,
+                        Cinema.leave,
+                      ),
+                      transitionsBuilder: (_, a, _, child) {
+                        final curve = a.drive(
+                          CurveTween(curve: Curves.easeOutCubic),
+                        );
+                        return FadeTransition(
+                          opacity: curve,
+                          child: SlideTransition(
+                            position: Tween(
+                              begin: const Offset(0, .025),
+                              end: Offset.zero,
+                            ).animate(curve),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: LibraryDetailScreen(
+                        itemId: state.pathParameters['itemId']!,
+                      ),
                     ),
                   ),
                 ],
@@ -63,9 +97,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/add',
-                builder: (_, state) => AddScreen(
-                  initialUrl: state.uri.queryParameters['url'],
-                ),
+                builder: (_, state) =>
+                    AddScreen(initialUrl: state.uri.queryParameters['url']),
               ),
             ],
           ),
@@ -100,10 +133,158 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
         path: '/play/:episodeId',
-        builder: (_, state) => PlayerScreen(
-          episodeId: state.pathParameters['episodeId']!,
-        ),
+        builder: (_, state) =>
+            PlayerScreen(episodeId: state.pathParameters['episodeId']!),
       ),
     ],
   );
 });
+
+// Keep navigator elements mounted. Only the incoming branch needs an opacity
+// layer. The previous page stays opaque behind it, even during an interruption.
+class _BranchStack extends StatefulWidget {
+  const _BranchStack({required this.index, required this.branches});
+  final int index;
+  final List<Widget> branches;
+  @override
+  State<_BranchStack> createState() => _BranchStackState();
+}
+
+class _BranchStackState extends State<_BranchStack>
+    with SingleTickerProviderStateMixin {
+  late final anim = AnimationController(vsync: this, value: 1)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && previous != null) {
+        setState(() => previous = null);
+      }
+    });
+  late final opacity = anim.drive(CurveTween(curve: Curves.easeOutCubic));
+  int? previous;
+  @override
+  void didUpdateWidget(_BranchStack old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) {
+      previous = old.index;
+      anim.duration = Cinema.motion(context);
+      anim.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final index = widget.index;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final i in [
+          for (int j = 0; j < widget.branches.length; j++)
+            if (j != index) j,
+          index,
+        ])
+          Offstage(
+            key: ValueKey(i),
+            offstage: i != index && i != previous,
+            child: FadeTransition(
+              opacity: i == index ? opacity : kAlwaysCompleteAnimation,
+              child: IgnorePointer(
+                ignoring: i != index,
+                child: ExcludeFocus(
+                  excluding: i != index,
+                  child: TickerMode(
+                    enabled: i == index,
+                    child: RepaintBoundary(
+                      child: _LeavingBranch(
+                        leaving: i == previous,
+                        child: widget.branches[i],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// Freeze only the noninteractive library beneath a desktop transition.
+// Other pages (including the WebView and live downloads) stay live.
+class _LeavingBranch extends InheritedWidget {
+  const _LeavingBranch({required this.leaving, required super.child});
+  final bool leaving;
+  @override
+  bool updateShouldNotify(_LeavingBranch old) => leaving != old.leaving;
+}
+
+class _LibraryBackdrop extends StatefulWidget {
+  const _LibraryBackdrop();
+  @override
+  State<_LibraryBackdrop> createState() => _LibraryBackdropState();
+}
+
+class _LibraryBackdropState extends State<_LibraryBackdrop> {
+  final snapshot = SnapshotController();
+  Animation<double>? secondary;
+  bool leaving = false;
+  bool enabled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (secondary != animation) {
+      secondary?.removeStatusListener(_statusChanged);
+      secondary = animation;
+      secondary?.addStatusListener(_statusChanged);
+    }
+    final size = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    // Cap the transient RGBA texture at roughly 16 MB.
+    enabled =
+        context.desktop &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        size.width * size.height * dpr * dpr <= 4000000;
+    leaving =
+        context.dependOnInheritedWidgetOfExactType<_LeavingBranch>()?.leaving ??
+        false;
+    _sync();
+  }
+
+  void _sync() {
+    snapshot.allowSnapshotting =
+        enabled && (leaving || secondary?.isAnimating == true);
+  }
+
+  void _statusChanged(AnimationStatus status) {
+    if (!status.isAnimating) {
+      _sync();
+      return;
+    }
+    // Let the Hero take its poster out of the grid before caching the backdrop.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sync();
+    });
+  }
+
+  @override
+  void dispose() {
+    secondary?.removeStatusListener(_statusChanged);
+    snapshot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SnapshotWidget(
+    controller: snapshot,
+    mode: SnapshotMode.permissive,
+    autoresize: true,
+    child: const LibraryScreen(),
+  );
+}

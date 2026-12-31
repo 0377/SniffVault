@@ -15,7 +15,7 @@ String logLineLabel(
   Map<String, DownloadTask> tasksById,
 ) {
   final task = tasksById[entry.taskId];
-  final title = task?.title ?? entry.taskId;
+  final title = task?.title ?? '下载';
   return '[${formatLogTime(entry.atMs)}] $title：${entry.message}';
 }
 
@@ -47,10 +47,7 @@ class DownloadLogPanel extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                Text(
-                  '下载日志',
-                  style: theme.textTheme.titleSmall,
-                ),
+                Text('下载日志', style: theme.textTheme.titleSmall),
                 const Spacer(),
                 TextButton(
                   key: const Key('download_log_clear'),

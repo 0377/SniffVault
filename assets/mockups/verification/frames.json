@@ -1,0 +1,184 @@
+﻿{
+    "before":  [
+                   {
+                       "name":  "scroll",
+                       "rss":  197238784,
+                       "frames":  233,
+                       "ui":  {
+                                  "p50":  2.289,
+                                  "p95":  4.477,
+                                  "over16":  0,
+                                  "over8":  0
+                              },
+                       "raster":  {
+                                      "p50":  5.961,
+                                      "p95":  6.434,
+                                      "over16":  0,
+                                      "over8":  0
+                                  }
+                   },
+                   {
+                       "name":  "navigation",
+                       "rss":  203464704,
+                       "frames":  423,
+                       "ui":  {
+                                  "p50":  0.91,
+                                  "p95":  3.392,
+                                  "over16":  1,
+                                  "over8":  7
+                              },
+                       "raster":  {
+                                      "p50":  3.586,
+                                      "p95":  6.075,
+                                      "over16":  1,
+                                      "over8":  1
+                                  }
+                   }
+               ],
+    "pass1":  [
+                  {
+                      "name":  "scroll",
+                      "rss":  219779072,
+                      "frames":  232,
+                      "ui":  {
+                                 "p50":  3.564,
+                                 "p95":  6.242,
+                                 "over16":  0,
+                                 "over8":  0
+                             },
+                      "raster":  {
+                                     "p50":  6.886,
+                                     "p95":  7.668,
+                                     "over16":  0,
+                                     "over8":  1
+                                 }
+                  },
+                  {
+                      "name":  "navigation",
+                      "rss":  235139072,
+                      "frames":  414,
+                      "ui":  {
+                                 "p50":  0.735,
+                                 "p95":  4.695,
+                                 "over16":  1,
+                                 "over8":  9
+                             },
+                      "raster":  {
+                                     "p50":  7.241,
+                                     "p95":  9.586,
+                                     "over16":  1,
+                                     "over8":  171
+                                 }
+                  }
+              ],
+    "verified":  [
+                     {
+                         "name":  "scroll",
+                         "budgetMiss":  0,
+                         "rss":  206823424,
+                         "frames":  232,
+                         "ui":  {
+                                    "p50":  2.692,
+                                    "p95":  6.077,
+                                    "over16":  0,
+                                    "over8":  1
+                                },
+                         "raster":  {
+                                        "p50":  6.46,
+                                        "p95":  7.568,
+                                        "over16":  0,
+                                        "over8":  1
+                                    }
+                     },
+                     {
+                         "name":  "navigation",
+                         "budgetMiss":  0,
+                         "rss":  211619840,
+                         "frames":  414,
+                         "ui":  {
+                                    "p50":  0.728,
+                                    "p95":  4.453,
+                                    "over16":  0,
+                                    "over8":  10
+                                },
+                         "raster":  {
+                                        "p50":  6.72,
+                                        "p95":  9.205,
+                                        "over16":  0,
+                                        "over8":  140
+                                    }
+                     },
+                     {
+                         "name":  "downloads-scroll",
+                         "budgetMiss":  1,
+                         "rss":  250392576,
+                         "frames":  236,
+                         "ui":  {
+                                    "p50":  4.201,
+                                    "p95":  8.237,
+                                    "over16":  0,
+                                    "over8":  9
+                                },
+                         "raster":  {
+                                        "p50":  9.051,
+                                        "p95":  10.962,
+                                        "over16":  1,
+                                        "over8":  150
+                                    }
+                     },
+                     {
+                         "name":  "downloads-navigation",
+                         "budgetMiss":  0,
+                         "rss":  253952000,
+                         "frames":  544,
+                         "ui":  {
+                                    "p50":  0.71,
+                                    "p95":  5.34,
+                                    "over16":  0,
+                                    "over8":  12
+                                },
+                         "raster":  {
+                                        "p50":  6.38,
+                                        "p95":  9.007,
+                                        "over16":  0,
+                                        "over8":  138
+                                    }
+                     },
+                     {
+                         "name":  "playback-1",
+                         "budgetMiss":  0,
+                         "rss":  317730816,
+                         "frames":  80,
+                         "ui":  {
+                                    "p50":  0.86,
+                                    "p95":  3.164,
+                                    "over16":  0,
+                                    "over8":  1
+                                },
+                         "raster":  {
+                                        "p50":  3.476,
+                                        "p95":  4.529,
+                                        "over16":  0,
+                                        "over8":  0
+                                    }
+                     },
+                     {
+                         "name":  "playback-2",
+                         "budgetMiss":  0,
+                         "rss":  328409088,
+                         "frames":  81,
+                         "ui":  {
+                                    "p50":  0.917,
+                                    "p95":  2.135,
+                                    "over16":  0,
+                                    "over8":  1
+                                },
+                         "raster":  {
+                                        "p50":  3.522,
+                                        "p95":  4.616,
+                                        "over16":  0,
+                                        "over8":  0
+                                    }
+                     }
+                 ]
+}

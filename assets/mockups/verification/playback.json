@@ -1,0 +1,538 @@
+{
+  "interrupted": {
+    "scrollCallbacks": 220,
+    "scrollMaxIntervalUs": 31250,
+    "frames": [
+      {
+        "name": "scroll",
+        "cadence": {
+          "seconds": 7.8125,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 625,
+          "gapsOver1.5Periods": 1
+        },
+        "budgetMiss": 0,
+        "rss": 225484800,
+        "frames": 232,
+        "ui": {
+          "p50": 3.139,
+          "p95": 6.498,
+          "over16": 0,
+          "over8": 2
+        },
+        "raster": {
+          "p50": 6.544,
+          "p95": 7.578,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      {
+        "name": "navigation",
+        "cadence": {
+          "seconds": 14,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 27
+        },
+        "budgetMiss": 0,
+        "rss": 227553280,
+        "frames": 414,
+        "ui": {
+          "p50": 0.709,
+          "p95": 4.506,
+          "over16": 0,
+          "over8": 9
+        },
+        "raster": {
+          "p50": 6.81,
+          "p95": 9.336,
+          "over16": 0,
+          "over8": 142
+        }
+      },
+      {
+        "name": "downloads-scroll",
+        "cadence": {
+          "seconds": 8.0625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 218.75,
+          "gapsOver1.5Periods": 5
+        },
+        "budgetMiss": 1,
+        "rss": 267534336,
+        "frames": 236,
+        "ui": {
+          "p50": 4.204,
+          "p95": 7.673,
+          "over16": 0,
+          "over8": 9
+        },
+        "raster": {
+          "p50": 9.174,
+          "p95": 11.136,
+          "over16": 1,
+          "over8": 148
+        }
+      },
+      {
+        "name": "downloads-navigation",
+        "cadence": {
+          "seconds": 19.15625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 49
+        },
+        "budgetMiss": 0,
+        "rss": 268972032,
+        "frames": 548,
+        "ui": {
+          "p50": 0.758,
+          "p95": 4.774,
+          "over16": 0,
+          "over8": 9
+        },
+        "raster": {
+          "p50": 6.24,
+          "p95": 9.044,
+          "over16": 0,
+          "over8": 133
+        }
+      }
+    ],
+    "samples": [
+      {
+        "positionMs": 17291,
+        "rss": 373428224,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 35291,
+        "rss": 376532992,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 53291,
+        "rss": 384167936,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 71333,
+        "rss": 390873088,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 89333,
+        "rss": 396214272,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 107333,
+        "rss": 401289216,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 125375,
+        "rss": 406843392,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 143375,
+        "rss": 412102656,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 161375,
+        "rss": 417525760,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 179375,
+        "rss": 423075840,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 197416,
+        "rss": 429404160,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 215416,
+        "rss": 433737728,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 233416,
+        "rss": 438833152,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 251416,
+        "rss": 443162624,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 269416,
+        "rss": 446681088,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 287458,
+        "rss": 449605632,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 305458,
+        "rss": 455995392,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 323458,
+        "rss": 459198464,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 341458,
+        "rss": 462102528,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 359500,
+        "rss": 464408576,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 377500,
+        "rss": 467988480,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 395500,
+        "rss": 470208512,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 413500,
+        "rss": 472813568,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 431541,
+        "rss": 475336704,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 449541,
+        "rss": 478683136,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 467541,
+        "rss": 481202176,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 485583,
+        "rss": 483459072,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 503583,
+        "rss": 485490688,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 521583,
+        "rss": 488247296,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 539625,
+        "rss": 490995712,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 557625,
+        "rss": 493096960,
+        "cacheBytes": 42182516
+      }
+    ],
+    "other": [
+      "displayHz=32.0",
+      "webview=true",
+      "running=4",
+      "nav-first-build-ms p95=41 max=48 events=412 status=completed,completed,completed,completed"
+    ],
+    "process": {
+      "count": 1286,
+      "durationMs": 625267,
+      "first": 195620864,
+      "rssPeak": 493494272,
+      "rssFinal": 493494272,
+      "heapPeak": 82276160,
+      "heapFinal": 48384224,
+      "cpuSamples": 309,
+      "wallSeconds": 627.3391249,
+      "cpuSeconds": 177.28125,
+      "cpuShare": 0.2825923698418447
+    }
+  },
+  "dark": {
+    "scrollCallbacks": 220,
+    "scrollMaxIntervalUs": 31250,
+    "frames": [
+      {
+        "name": "scroll",
+        "cadence": {
+          "seconds": 7.8125,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 625,
+          "gapsOver1.5Periods": 1
+        },
+        "budgetMiss": 0,
+        "rss": 224931840,
+        "frames": 232,
+        "ui": {
+          "p50": 2.883,
+          "p95": 6.235,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 6.669,
+          "p95": 7.534,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      {
+        "name": "navigation",
+        "cadence": {
+          "seconds": 14.09375,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 32
+        },
+        "budgetMiss": 0,
+        "rss": 232493056,
+        "frames": 411,
+        "ui": {
+          "p50": 0.73,
+          "p95": 4.42,
+          "over16": 0,
+          "over8": 8
+        },
+        "raster": {
+          "p50": 7.367,
+          "p95": 9.5,
+          "over16": 0,
+          "over8": 167
+        }
+      },
+      {
+        "name": "downloads-scroll",
+        "cadence": {
+          "seconds": 7.90625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 218.75,
+          "gapsOver1.5Periods": 5
+        },
+        "budgetMiss": 1,
+        "rss": 265478144,
+        "frames": 236,
+        "ui": {
+          "p50": 3.366,
+          "p95": 7.019,
+          "over16": 0,
+          "over8": 5
+        },
+        "raster": {
+          "p50": 9.308,
+          "p95": 11.141,
+          "over16": 1,
+          "over8": 155
+        }
+      },
+      {
+        "name": "downloads-navigation",
+        "cadence": {
+          "seconds": 19.15625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 52
+        },
+        "budgetMiss": 0,
+        "rss": 261242880,
+        "frames": 545,
+        "ui": {
+          "p50": 0.782,
+          "p95": 4.763,
+          "over16": 0,
+          "over8": 12
+        },
+        "raster": {
+          "p50": 6.613,
+          "p95": 9.326,
+          "over16": 0,
+          "over8": 145
+        }
+      },
+      {
+        "name": "playback-1",
+        "cadence": {
+          "seconds": 360.5,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 356906.25,
+          "gapsOver1.5Periods": 26
+        },
+        "budgetMiss": 0,
+        "rss": 340094976,
+        "frames": 83,
+        "ui": {
+          "p50": 0.823,
+          "p95": 2.219,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 3.28,
+          "p95": 4.285,
+          "over16": 0,
+          "over8": 0
+        }
+      }
+    ],
+    "samples": [
+      {
+        "positionMs": 17291,
+        "rss": 391716864,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 35291,
+        "rss": 395313152,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 53291,
+        "rss": 401039360,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 71333,
+        "rss": 407175168,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 89333,
+        "rss": 412676096,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 107375,
+        "rss": 416387072,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 125375,
+        "rss": 423141376,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 143375,
+        "rss": 428797952,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 161375,
+        "rss": 434761728,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 179375,
+        "rss": 440401920,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 197416,
+        "rss": 445390848,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 215416,
+        "rss": 451035136,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 233416,
+        "rss": 456654848,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 251458,
+        "rss": 462344192,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 269416,
+        "rss": 464666624,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 287458,
+        "rss": 468086784,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 305458,
+        "rss": 473083904,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 323458,
+        "rss": 475750400,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 341458,
+        "rss": 479072256,
+        "cacheBytes": 42182516
+      },
+      {
+        "positionMs": 359500,
+        "rss": 481751040,
+        "cacheBytes": 42182516
+      }
+    ],
+    "other": [
+      "displayHz=32.0",
+      "webview=true",
+      "running=4",
+      "nav-first-build-ms p95=38 max=49 events=404 status=completed,completed,completed,completed",
+      "returned 1 rss=308125696",
+      "done rss=316575744"
+    ],
+    "process": {
+      "count": 957,
+      "durationMs": 444168,
+      "first": 200130560,
+      "rssPeak": 481619968,
+      "rssFinal": 308350976,
+      "heapPeak": 81880768,
+      "heapFinal": 40055984,
+      "cpuSamples": 220,
+      "wallSeconds": 445.97188580000005,
+      "cpuSeconds": 136.140625,
+      "cpuShare": 0.3052672810434814
+    }
+  }
+}

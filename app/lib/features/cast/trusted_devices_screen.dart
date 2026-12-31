@@ -14,7 +14,25 @@ class TrustedDevicesScreen extends ConsumerStatefulWidget {
 class _TrustedDevicesScreenState extends ConsumerState<TrustedDevicesScreen> {
   void _refresh() => setState(() {});
 
-  void _removePeer(String deviceId) {
+  Future<void> _removePeer(String deviceId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('移除已信任设备？'),
+        content: const Text('下次投送需要重新配对。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true) return;
     ref.read(engineRepositoryProvider).removeTrustedPeer(deviceId);
     _refresh();
   }

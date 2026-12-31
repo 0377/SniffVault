@@ -62,7 +62,10 @@ void main() {
     expect(find.text('Cookie'), findsNothing);
 
     await tester.tap(find.byKey(const Key('settings_clear_browse_cookies')));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(cookies.clearAllCalls, 0);
+    await tester.tap(find.text('确认清除'));
+    await tester.pumpAndSettle();
 
     expect(cookies.clearAllCalls, 1);
     expect(find.text('已清除浏览 Cookie'), findsOneWidget);

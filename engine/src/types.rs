@@ -211,3 +211,9 @@ pub struct ResolveUrlResult {
     pub outcome: ResolveOutcome,
     pub poster_url: Option<String>,
 }
+
+#[derive(Debug, Serialize)]
+pub struct LibrarySnapshot {
+    pub items: Vec<LibraryItem>,
+    pub episodes: Vec<(LibraryEpisode, i64)>,
+}

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -48,7 +50,35 @@ Future<void> _startFixtureServer() async {
   final fixtureMp4Url = 'http://127.0.0.1:${_fixtureServer!.port}/clip.mp4';
 
   _fixtureServer!.listen((request) async {
-    if (request.uri.path != '/clip.mp4') {
+    final path = request.uri.path;
+    if (path == '/series.html') {
+      request.response.headers.contentType = ContentType.html;
+      request.response.write(
+        '<title>Series</title><a href="/one.mp4">第1集</a><a href="/two.mp4">第2集</a>',
+      );
+      await request.response.close();
+      return;
+    }
+    if (const [
+      '/master.m3u8',
+      '/720p.m3u8',
+      '/1080p.m3u8',
+      '/segments/seg0.ts',
+    ].contains(path)) {
+      Directory dir = File(Platform.resolvedExecutable).parent;
+      while (!Directory('${dir.path}/engine/tests/fixtures/hls').existsSync() &&
+          dir.parent.path != dir.path) {
+        dir = dir.parent;
+      }
+      final file = File('${dir.path}/engine/tests/fixtures/hls$path');
+      request.response.headers.contentType = path.endsWith('.ts')
+          ? ContentType('video', 'mp2t')
+          : ContentType('application', 'vnd.apple.mpegurl');
+      request.response.add(await file.readAsBytes());
+      await request.response.close();
+      return;
+    }
+    if (!const ['/clip.mp4', '/one.mp4', '/two.mp4'].contains(path)) {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
       return;
@@ -159,8 +189,9 @@ Future<void> _openLibraryDetailForTitle(
 Future<void> _launchApp(
   WidgetTester tester, {
   required String testLabel,
+  bool reopen = false,
 }) async {
-  _activeDataDir = await _createIsolatedDataDir(testLabel);
+  if (!reopen) _activeDataDir = await _createIsolatedDataDir(testLabel);
   openNativeLibrary();
 
   tester.view.physicalSize = const Size(400, 800);
@@ -242,7 +273,10 @@ Future<void> _enqueueFixtureMp4(
 
   await tester.enterText(find.byKey(const Key('resolve_title_field')), title);
   await _tapDownload(tester);
-  expect(find.text(title), findsWidgets);
+  await _pumpUntilCondition(
+    tester,
+    () => find.text(title).evaluate().isNotEmpty,
+  );
 }
 
 Future<void> _waitForTaskCompleted(
@@ -288,7 +322,15 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
     () => find.byIcon(Icons.arrow_back).evaluate().isNotEmpty,
     timeout: const Duration(seconds: 15),
   );
-  await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 6)));
+  final player = tester
+      .widget<Video>(find.byType(Video).first)
+      .controller
+      .player;
+  await _pumpUntilCondition(
+    tester,
+    () => player.state.position.inMilliseconds >= 1200,
+  );
+  await player.pause();
   await pumpEngineEvents(tester);
   final backButton = tester.widget<IconButton>(
     find.byKey(const Key('player_back')),
@@ -310,12 +352,49 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
   final episodes = repo.listEpisodes(items.first.id);
   expect(episodes, hasLength(1));
   expect(episodes.first.positionMs, greaterThan(0));
+  expect(episodes.first.durationMs, greaterThan(0));
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+  await _launchApp(tester, testLabel: 'u1-u3-flow', reopen: true);
+  await _pumpUntilCondition(
+    tester,
+    () => find.text('继续播放').evaluate().isNotEmpty,
+  );
+  final reopened = _testRepo(tester);
+  final restored = reopened.listEpisodes(items.first.id).single;
+  expect(restored.positionMs, episodes.first.positionMs);
+  expect(restored.positionMs, greaterThanOrEqualTo(1200));
+  expect(restored.positionMs, lessThan(restored.durationMs!));
+  expect(restored.durationMs, episodes.first.durationMs);
+  await tester.tap(find.text('继续播放'));
+  await _pumpUntilCondition(
+    tester,
+    () =>
+        find.byType(Video).evaluate().isNotEmpty &&
+        tester
+                .widget<Video>(find.byType(Video).first)
+                .controller
+                .player
+                .state
+                .position
+                .inMilliseconds >
+            0,
+  );
+  final resumed = tester
+      .widget<Video>(find.byType(Video).first)
+      .controller
+      .player
+      .state;
+  expect(resumed.position.inMilliseconds, closeTo(restored.positionMs, 500));
+  tester.widget<IconButton>(find.byKey(const Key('player_back'))).onPressed!();
+  await _pumpUntilCondition(
+    tester,
+    () => find.byType(Video).evaluate().isEmpty,
+  );
 }
 
-typedef LibraryReadyCallback = Future<void> Function(
-  WidgetTester tester,
-  String mediaPath,
-);
+typedef LibraryReadyCallback =
+    Future<void> Function(WidgetTester tester, String mediaPath);
 
 Future<void> runAppUiSmokeFlow(
   WidgetTester tester, {
@@ -363,6 +442,166 @@ Future<void> runAppUiSmokeFlow(
     }
 
     await _runPlayerResumeFlow(tester, title);
+  } finally {
+    await _stopFixtureServer();
+  }
+}
+
+Future<void> runQualityAndSeries(WidgetTester t) async {
+  _ensureMediaKit();
+  const token = String.fromEnvironment('CINEMA_RESTART_ID');
+  const phase = String.fromEnvironment('CINEMA_PHASE');
+  File? checkpoint;
+  if (token.isNotEmpty) {
+    expect(token, matches(RegExp(r'^[a-f0-9]{32}$')));
+    final dir = Directory(
+      '${(await getTemporaryDirectory()).path}/sniff-series-$token',
+    );
+    checkpoint = File('${dir.path}/checkpoint.json');
+    _activeDataDir = dir.path;
+    if (phase == 'reopen') {
+      final original = jsonDecode(await checkpoint.readAsString());
+      expect(original['pid'], isNot(pid));
+      await _launchApp(t, testLabel: 'series', reopen: true);
+      final repo = _testRepo(t);
+      final item = repo.listLibrary().singleWhere((v) => v.title == 'Series');
+      final ep = repo.listEpisodes(item.id).singleWhere((v) => v.index == 2);
+      expect(ep.id, original['id']);
+      expect(ep.durationMs, original['duration']);
+      expect(ep.positionMs, original['at']);
+      expect(await File(ep.filePath).exists(), isTrue);
+      await _pumpUntilCondition(
+        t,
+        () => find.text('继续播放').hitTestable().evaluate().isNotEmpty,
+      );
+      await t.tap(find.text('继续播放'));
+      await _pumpUntilCondition(
+        t,
+        () => find.text('Series · 第 2 集').evaluate().isNotEmpty,
+      );
+      final p = t.widget<Video>(find.byType(Video).first).controller.player;
+      await _pumpUntilCondition(t, () => p.state.position.inMilliseconds > 0);
+      final actual = p.state.position.inMilliseconds;
+      expect(actual, closeTo(ep.positionMs, 500));
+      debugPrint(
+        'Restart verified pid=$pid saved=${ep.positionMs} resumed=$actual duration=${ep.durationMs}',
+      );
+      await t.binding.handlePopRoute();
+      await _pumpUntilCondition(t, () => find.byType(Video).evaluate().isEmpty);
+      return;
+    }
+    expect(phase, 'write');
+    expect(await dir.exists(), isFalse);
+    await dir.create();
+  }
+  await _startFixtureServer();
+  try {
+    await _launchApp(t, testLabel: 'series', reopen: checkpoint != null);
+    Future<void> resolve(String file) async {
+      await _pumpUntilCondition(
+        t,
+        () => find.text('添加').hitTestable().evaluate().isNotEmpty,
+      );
+      await t.tap(find.text('添加'));
+      await _pumpUntilCondition(
+        t,
+        () => find.byKey(const Key('add_url_field')).evaluate().isNotEmpty,
+      );
+      await t.enterText(
+        find.byKey(const Key('add_url_field')),
+        _fixtureMp4Url.replaceFirst('clip.mp4', file),
+      );
+      await t.tap(find.byKey(const Key('add_resolve_button')));
+      await pumpEngineEvents(t);
+      await _pumpUntilCondition(
+        t,
+        () => find.text('确认下载').evaluate().isNotEmpty,
+      );
+    }
+
+    await resolve('master.m3u8');
+    await t.tap(find.text('720p'));
+    await t.pump();
+    await t.enterText(find.byKey(const Key('resolve_title_field')), 'HLS');
+    await _tapDownload(t);
+    await _waitForTaskCompleted(t, title: 'HLS');
+    final task = _testRepo(t).listTasks().single;
+    expect(task.sourceUrl, endsWith('/720p.m3u8'));
+    expect(task.qualityLabel, '720p');
+    await resolve('series.html');
+    await t.tap(find.text('取消全选'));
+    await t.pump();
+    expect(find.text('0/2'), findsOneWidget);
+    await t.tap(find.text('全选'));
+    await t.enterText(find.byKey(const Key('resolve_series_title')), 'Series');
+    await t.pump();
+    await _tapDownload(t);
+    final repo = _testRepo(t);
+    await _pumpUntilCondition(t, () {
+      final item = repo
+          .listLibrary()
+          .where((a) => a.title == 'Series')
+          .firstOrNull;
+      return item != null && repo.listEpisodes(item.id).length == 2;
+    }, timeout: const Duration(seconds: 45));
+    await _pumpUntilCondition(
+      t,
+      () => find.text('片库').hitTestable().evaluate().isNotEmpty,
+    );
+    await t.tap(find.text('片库').hitTestable());
+    await _pumpUntilCondition(
+      t,
+      () =>
+          find.text('我的片库').evaluate().isNotEmpty &&
+          find.text('Series').hitTestable().evaluate().isNotEmpty,
+    );
+    await t.tap(find.text('Series').hitTestable().first);
+    await _pumpUntilCondition(
+      t,
+      () => find.text('播放第 1 集').hitTestable().evaluate().isNotEmpty,
+    );
+    await t.tap(find.text('播放第 1 集'));
+    await _pumpUntilCondition(
+      t,
+      () => find.byTooltip('选集').hitTestable().evaluate().isNotEmpty,
+    );
+    final p = t.widget<Video>(find.byType(Video).first).controller.player;
+    await t.tap(find.byTooltip('选集'));
+    await _pumpUntilCondition(
+      t,
+      () => find.text('第 2 集').hitTestable().evaluate().isNotEmpty,
+    );
+    await t.tap(find.text('第 2 集').last);
+    await _pumpUntilCondition(
+      t,
+      () => find.text('Series · 第 2 集').evaluate().isNotEmpty,
+    );
+    expect(
+      t.widget<Video>(find.byType(Video).first).controller.player,
+      same(p),
+    );
+    await _pumpUntilCondition(t, () => p.state.position.inMilliseconds >= 1200);
+    await p.pause();
+    await t.binding.handlePopRoute();
+    await _pumpUntilCondition(t, () => find.byType(Video).evaluate().isEmpty);
+    final item = repo.listLibrary().singleWhere((v) => v.title == 'Series');
+    final ep = repo.listEpisodes(item.id).singleWhere((v) => v.index == 2);
+    expect(ep.positionMs, greaterThanOrEqualTo(1200));
+    expect(ep.positionMs, lessThan(ep.durationMs!));
+    if (checkpoint != null) {
+      await checkpoint.writeAsString(
+        jsonEncode({
+          'pid': pid,
+          'at': ep.positionMs,
+          'duration': ep.durationMs,
+          'id': ep.id,
+        }),
+        flush: true,
+      );
+      debugPrint(
+        'Checkpoint pid=$pid saved=${ep.positionMs} duration=${ep.durationMs}',
+      );
+    }
   } finally {
     await _stopFixtureServer();
   }

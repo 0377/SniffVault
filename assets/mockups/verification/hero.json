@@ -1,0 +1,266 @@
+{
+  "before": {
+    "scrollCallbacks": 220,
+    "scrollMaxIntervalUs": 31250,
+    "results": [
+      {
+        "name": "scroll",
+        "cadence": {
+          "seconds": 7.8125,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 625,
+          "gapsOver1.5Periods": 1
+        },
+        "budgetMiss": 0,
+        "rss": 208834560,
+        "frames": 232,
+        "ui": {
+          "p50": 2.685,
+          "p95": 6.127,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 6.533,
+          "p95": 7.561,
+          "over16": 0,
+          "over8": 1
+        }
+      },
+      {
+        "name": "navigation",
+        "cadence": {
+          "seconds": 14.0625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 125,
+          "gapsOver1.5Periods": 31
+        },
+        "budgetMiss": 0,
+        "rss": 212938752,
+        "frames": 411,
+        "ui": {
+          "p50": 0.717,
+          "p95": 4.22,
+          "over16": 0,
+          "over8": 8
+        },
+        "raster": {
+          "p50": 6.004,
+          "p95": 9.237,
+          "over16": 0,
+          "over8": 126
+        }
+      },
+      {
+        "taps": 50,
+        "mismatches": 0,
+        "route": "/library",
+        "downToBuildP95ms": 18.258,
+        "maxMs": 31.153
+      },
+      {
+        "name": "interrupted",
+        "cadence": {
+          "seconds": 3.40625,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 31.25,
+          "gapsOver1.5Periods": 0
+        },
+        "budgetMiss": 0,
+        "rss": 220102656,
+        "frames": 110,
+        "ui": {
+          "p50": 2.188,
+          "p95": 5.18,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.542,
+          "p95": 7.397,
+          "over16": 0,
+          "over8": 0
+        }
+      }
+    ]
+  },
+  "after": {
+    "scrollCallbacks": 220,
+    "scrollMaxIntervalUs": 31250,
+    "results": [
+      {
+        "name": "scroll",
+        "cadence": {
+          "seconds": 7.8125,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 625,
+          "gapsOver1.5Periods": 1
+        },
+        "budgetMiss": 0,
+        "rss": 215379968,
+        "frames": 232,
+        "ui": {
+          "p50": 2.318,
+          "p95": 6.073,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 6.37,
+          "p95": 7.414,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      {
+        "name": "navigation",
+        "cadence": {
+          "seconds": 14.09375,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 31
+        },
+        "budgetMiss": 0,
+        "rss": 214994944,
+        "frames": 414,
+        "ui": {
+          "p50": 0.63,
+          "p95": 4.436,
+          "over16": 0,
+          "over8": 7
+        },
+        "raster": {
+          "p50": 7.8,
+          "p95": 9.296,
+          "over16": 0,
+          "over8": 167
+        }
+      },
+      {
+        "taps": 50,
+        "mismatches": 0,
+        "route": "/library",
+        "downToBuildP95ms": 18.959,
+        "maxMs": 32.075
+      },
+      {
+        "name": "interrupted",
+        "cadence": {
+          "seconds": 3.4375,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 31.25,
+          "gapsOver1.5Periods": 0
+        },
+        "budgetMiss": 0,
+        "rss": 223637504,
+        "frames": 111,
+        "ui": {
+          "p50": 2.154,
+          "p95": 5.208,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 5.674,
+          "p95": 7.586,
+          "over16": 0,
+          "over8": 0
+        }
+      }
+    ]
+  },
+  "rejectedOutgoingSnapshot": {
+    "scrollCallbacks": 220,
+    "scrollMaxIntervalUs": 31250,
+    "results": [
+      {
+        "name": "scroll",
+        "cadence": {
+          "seconds": 7.8125,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 625,
+          "gapsOver1.5Periods": 1
+        },
+        "budgetMiss": 0,
+        "rss": 219693056,
+        "frames": 232,
+        "ui": {
+          "p50": 3.115,
+          "p95": 5.831,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 6.393,
+          "p95": 7.264,
+          "over16": 0,
+          "over8": 0
+        }
+      },
+      {
+        "name": "navigation",
+        "cadence": {
+          "seconds": 14.09375,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 62.5,
+          "maxMs": 93.75,
+          "gapsOver1.5Periods": 30
+        },
+        "budgetMiss": 0,
+        "rss": 226648064,
+        "frames": 414,
+        "ui": {
+          "p50": 0.63,
+          "p95": 4.445,
+          "over16": 0,
+          "over8": 10
+        },
+        "raster": {
+          "p50": 5.786,
+          "p95": 8.836,
+          "over16": 0,
+          "over8": 102
+        }
+      },
+      {
+        "taps": 50,
+        "mismatches": 0,
+        "route": "/library",
+        "downToBuildP95ms": 31.137,
+        "maxMs": 47.276
+      },
+      {
+        "name": "interrupted",
+        "cadence": {
+          "seconds": 3.4375,
+          "intervalP50ms": 31.25,
+          "intervalP95ms": 31.25,
+          "maxMs": 31.25,
+          "gapsOver1.5Periods": 0
+        },
+        "budgetMiss": 0,
+        "rss": 224247808,
+        "frames": 111,
+        "ui": {
+          "p50": 2.063,
+          "p95": 5.3,
+          "over16": 0,
+          "over8": 0
+        },
+        "raster": {
+          "p50": 3.825,
+          "p95": 5.831,
+          "over16": 0,
+          "over8": 0
+        }
+      }
+    ]
+  }
+}

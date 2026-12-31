@@ -115,7 +115,7 @@ impl LibraryStore {
                ON CONFLICT(item_id, idx) DO UPDATE SET
                  title=excluded.title,
                  file_path=excluded.file_path,
-                 duration_ms=excluded.duration_ms,
+                 duration_ms=COALESCE(excluded.duration_ms, library_episodes.duration_ms),
                  source_url=excluded.source_url"#,
             params![
                 ep.id,
@@ -216,6 +216,60 @@ impl LibraryStore {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    pub fn snapshot(&self) -> Result<crate::LibrarySnapshot, EngineError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let items = self.list_items()?;
+        let episodes = {
+            let mut stmt = tx.prepare(
+                "SELECT id,item_id,idx,title,file_path,duration_ms,position_ms,COALESCE(watched_at_ms,0)
+                 FROM library_episodes LEFT JOIN episode_watch ON id=episode_id
+                 ORDER BY item_id,idx",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    LibraryEpisode {
+                        id: row.get(0)?,
+                        item_id: row.get(1)?,
+                        index: row.get(2)?,
+                        title: row.get(3)?,
+                        file_path: row.get(4)?,
+                        duration_ms: row.get(5)?,
+                        position_ms: row.get(6)?,
+                        source_url: None,
+                    },
+                    row.get(7)?,
+                ))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        tx.commit()?;
+        Ok(crate::LibrarySnapshot { items, episodes })
+    }
+
+    pub fn record_playback(
+        &self,
+        id: &str,
+        position: i64,
+        duration: Option<i64>,
+        now: i64,
+    ) -> Result<(), EngineError> {
+        let tx = self.begin_write()?;
+        self.set_position(id, position)?;
+        if let Some(ms) = duration.filter(|v| *v > 0) {
+            tx.execute(
+                "UPDATE library_episodes SET duration_ms=?1 WHERE id=?2",
+                params![ms, id],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO episode_watch (episode_id,watched_at_ms) VALUES (?1,?2)
+            ON CONFLICT(episode_id) DO UPDATE SET watched_at_ms=excluded.watched_at_ms",
+            params![id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn set_position(&self, episode_id: &str, position_ms: i64) -> Result<(), EngineError> {

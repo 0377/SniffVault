@@ -6,6 +6,51 @@ import 'package:video_sniffing/engine/models/task_status.dart';
 import 'package:video_sniffing/features/tasks/widgets/task_tile.dart';
 
 void main() {
+  testWidgets('narrow large-type download keeps speed and pause usable', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 640);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    var paused = false;
+    Widget app(int speed) => MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: TaskTile(
+            task: const DownloadTask(
+              id: 't-large',
+              title: '长标题的影片下载进度',
+              sourceUrl: 'https://example.org/a.mp4',
+              status: TaskStatus.running,
+              progressBytes: 991000000,
+              totalBytes: 1000000000,
+              createdAtMs: 1,
+              updatedAtMs: 2,
+            ),
+            speed: speed,
+            onPause: () => paused = true,
+            onResume: () {},
+            onRetry: () {},
+            onCancel: () {},
+            onRestore: () {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpWidget(app(0));
+    final before = t.getSize(find.byType(TaskTile));
+    await t.pumpWidget(app(123 * 1024 * 1024));
+    expect(t.takeException(), isNull);
+    expect(t.getSize(find.byType(TaskTile)), before);
+    expect(find.textContaining('123 MB/s'), findsOneWidget);
+    expect(find.text('99%'), findsOneWidget);
+    await t.tap(find.byTooltip('暂停'));
+    expect(paused, isTrue);
+  });
+
   testWidgets('W11 needsSniff shows label without pause or resume', (
     tester,
   ) async {

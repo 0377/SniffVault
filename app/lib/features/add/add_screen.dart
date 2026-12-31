@@ -1,3 +1,7 @@
+import 'package:video_sniffing/providers/engine_repository.dart';
+import 'package:flutter/services.dart';
+import '../../ui/app_theme.dart';
+import '../../providers/tasks_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -71,21 +75,25 @@ class _AddScreenState extends ConsumerState<AddScreen> {
               posterUrl: result.posterUrl,
               defaultQualityLabel: settings.defaultQualityLabel,
               resolveHls: repo.resolveUrl,
-              enqueueSingle: repo.enqueueSingle,
-              enqueueEpisodes: repo.enqueueEpisodes,
+              enqueueSingle: repo.enqueueSingleAsync,
+              enqueueEpisodes: repo.enqueueEpisodesAsync,
               onOpenBrowser: isTelevision
                   ? null
                   : () => context.go(
                       '/browse?url=${Uri.encodeQueryComponent(url)}',
                     ),
               onEnqueue: (_) async {
+                if (!context.mounted || !mounted) return;
+                final router = GoRouter.of(context);
+                final messenger = ScaffoldMessenger.of(context);
+                ref.invalidate(taskSnapshotProvider);
+                ref.invalidate(tasksProvider);
                 ref.read(downloadCoordinatorProvider).ensureDownloads();
-                if (!mounted) return;
                 Navigator.of(context).pop();
-                if (!mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('已加入下载队列')));
-                context.go('/tasks');
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('已加入下载队列')),
+                );
+                router.go('/tasks');
               },
             ),
           ),
@@ -103,38 +111,73 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   Widget build(BuildContext context) {
     ref.watch(isTelevisionProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('添加')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const Key('add_url_field'),
-              decoration: const InputDecoration(
-                labelText: '视频 URL',
-                border: OutlineInputBorder(),
-              ),
-              controller: _urlController,
-              keyboardType: TextInputType.url,
-              maxLines: 3,
-            ),
-            const SizedBox(height: 16),
-            if (_errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  _errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            FilledButton(
-              key: const Key('add_resolve_button'),
-              onPressed: _resolve,
-              child: const Text('解析'),
-            ),
-          ],
+      appBar: AppBar(title: const Text('添加视频')),
+      body: ListView(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.desktop
+              ? (MediaQuery.sizeOf(context).width - 900).clamp(84, 1600) / 2
+              : 20,
+          vertical: 24,
         ),
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.link),
+              const SizedBox(width: 10),
+              Expanded(child: Text('视频链接', style: Cinema.section(false))),
+              TextButton.icon(
+                icon: const Icon(Icons.content_paste, size: 18),
+                label: const Text('粘贴'),
+                onPressed: () async {
+                  final text = (await Clipboard.getData(
+                    Clipboard.kTextPlain,
+                  ))?.text;
+                  if (!context.mounted) return;
+                  if (text == null || text.trim().isEmpty) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(const SnackBar(content: Text('剪贴板中没有链接')));
+                    return;
+                  }
+                  _urlController.text = text.trim();
+                },
+              ),
+              IconButton(
+                tooltip: '清空链接',
+                onPressed: () {
+                  _urlController.clear();
+                  setState(() => _errorMessage = null);
+                },
+                icon: const Icon(Icons.backspace_outlined, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            key: const Key('add_url_field'),
+            decoration: const InputDecoration(
+              labelText: '视频 URL',
+              hintText: 'https://',
+            ),
+            controller: _urlController,
+            keyboardType: TextInputType.url,
+            maxLines: 3,
+          ),
+          const SizedBox(height: 16),
+          if (_errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text(
+                _errorMessage!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          FilledButton(
+            key: const Key('add_resolve_button'),
+            onPressed: _resolve,
+            child: const Text('解析'),
+          ),
+        ],
       ),
     );
   }

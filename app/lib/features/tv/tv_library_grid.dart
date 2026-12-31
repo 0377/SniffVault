@@ -1,9 +1,10 @@
+import '../../ui/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_sniffing/engine/models/library_item.dart';
-import 'package:video_sniffing/engine/models/library_item_kind.dart';
+import '../library/media_text.dart';
 import 'package:video_sniffing/features/library/widgets/poster_thumbnail.dart';
 import 'package:video_sniffing/providers/library_provider.dart';
 
@@ -14,12 +15,23 @@ class TvLibraryGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(libraryProvider);
-
-    if (items.isEmpty) {
-      return const Scaffold(
-        body: Center(child: Text('片库为空，去「添加」粘贴 URL')),
+    final state = ref.watch(shelfProvider);
+    final shelf = state.valueOrNull;
+    if (shelf == null && state.hasError) {
+      return Scaffold(
+        body: Center(
+          child: FilledButton.icon(
+            autofocus: true,
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(shelfProvider),
+            label: const Text('重新加载片库'),
+          ),
+        ),
       );
+    }
+    final items = shelf?.items;
+    if (items != null && items.isEmpty) {
+      return const Scaffold(body: Center(child: Text('片库为空，去「添加」粘贴 URL')));
     }
 
     final width = MediaQuery.sizeOf(context).width;
@@ -38,12 +50,14 @@ class TvLibraryGrid extends ConsumerWidget {
           mainAxisSpacing: 16,
           childAspectRatio: 0.72,
         ),
-        itemCount: items.length,
+        itemCount: items?.length ?? crossAxisCount,
         itemBuilder: (context, index) {
+          if (items == null || shelf == null) return const Card();
           final item = items[index];
           return TvLibraryGridTile(
             key: Key('$_itemKeyPrefix$index'),
             item: item,
+            summary: mediaSummary(item, shelf.episodes[item.id] ?? const []),
             autofocus: index == 0,
             onSelect: () => context.push('/library/${item.id}'),
           );
@@ -58,10 +72,12 @@ class TvLibraryGridTile extends StatefulWidget {
     super.key,
     required this.item,
     required this.onSelect,
+    this.summary = '',
     this.autofocus = false,
   });
 
   final LibraryItem item;
+  final String summary;
   final VoidCallback onSelect;
   final bool autofocus;
 
@@ -87,11 +103,6 @@ class _TvLibraryGridTileState extends State<TvLibraryGridTile> {
 
   @override
   Widget build(BuildContext context) {
-    final seasonLabel =
-        widget.item.kind == LibraryItemKind.series && widget.item.season != null
-        ? '第 ${widget.item.season} 季'
-        : null;
-
     return Focus(
       autofocus: widget.autofocus,
       onFocusChange: (focused) => setState(() => _focused = focused),
@@ -99,9 +110,16 @@ class _TvLibraryGridTileState extends State<TvLibraryGridTile> {
       child: GestureDetector(
         onTap: widget.onSelect,
         child: AnimatedScale(
-          scale: _focused ? 1.08 : 1.0,
-          duration: const Duration(milliseconds: 150),
+          scale: _focused ? 1.045 : 1.0,
+          duration: Cinema.motion(context, Cinema.hover),
           child: Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: Cinema.poster,
+              side: BorderSide(
+                width: 3,
+                color: _focused ? context.colors.primary : Colors.transparent,
+              ),
+            ),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
@@ -119,19 +137,24 @@ class _TvLibraryGridTileState extends State<TvLibraryGridTile> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      widget.item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    if (seasonLabel != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        seasonLabel,
-                        style: Theme.of(context).textTheme.bodySmall,
+                    Tooltip(
+                      message: widget.item.title,
+                      child: Text(
+                        widget.item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                    ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),

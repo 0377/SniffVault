@@ -16,6 +16,41 @@ class _RecordingRepo extends FakeEngineRepository {
 }
 
 void main() {
+  test(
+    'running events coalesce and completion immediately supersedes progress',
+    () async {
+      final repo = _RecordingRepo();
+      int reads = 0, refreshes = 0;
+      final c = DownloadCoordinator.forTest(
+        repo,
+        onInvalidateTasks: () => reads++,
+        onInvalidateLibrary: () => refreshes++,
+      );
+      void send(TaskStatus status) => repo.emitTaskEvent(
+        TaskEvent(
+          kind: TaskEventKind.taskUpdated,
+          task: DownloadTask(
+            id: 'a',
+            title: 'clip',
+            sourceUrl: '',
+            progressBytes: 1,
+            createdAtMs: 0,
+            updatedAtMs: 1,
+            status: status,
+          ),
+        ),
+      );
+      for (int i = 0; i < 50; i++) {
+        send(TaskStatus.running);
+      }
+      send(TaskStatus.completed);
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, 1);
+      expect(refreshes, 1);
+      c.dispose();
+    },
+  );
+
   test('ensureDownloads calls startDownloads when worker inactive', () {
     final repo = _RecordingRepo();
     final coordinator = DownloadCoordinator.forTest(
@@ -41,11 +76,7 @@ void main() {
     repo.emitTaskEvent(
       TaskEvent(
         kind: TaskEventKind.log,
-        log: const DownloadLogEntry(
-          taskId: 't1',
-          message: '开始下载',
-          atMs: 1,
-        ),
+        log: const DownloadLogEntry(taskId: 't1', message: '开始下载', atMs: 1),
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 10));

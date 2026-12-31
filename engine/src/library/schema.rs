@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS library_episodes (
   UNIQUE(item_id, idx)
 );
 
+CREATE TABLE IF NOT EXISTS episode_watch (
+  episode_id TEXT PRIMARY KEY NOT NULL REFERENCES library_episodes(id) ON DELETE CASCADE,
+  watched_at_ms INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_episodes_item ON library_episodes(item_id);
 CREATE INDEX IF NOT EXISTS idx_items_title_season ON library_items(title, season);
 "#;

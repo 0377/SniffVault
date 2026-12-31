@@ -1,3 +1,6 @@
+import '../../providers/engine_repository.dart';
+import '../../ui/app_theme.dart';
+import '../../ui/storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -67,27 +70,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _pickMediaDir() async {
-    final picker =
-        widget.directoryPicker ?? FilePickerMediaDirectoryPicker();
+    final picker = widget.directoryPicker ?? FilePickerMediaDirectoryPicker();
     final picked = await picker.pickDirectoryPath();
     if (!mounted || picked == null) {
       return;
     }
     final name = mediaDirNameFromPickerResult(picked);
     if (name == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('无法识别文件夹名称')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('无法识别文件夹名称')));
       return;
     }
     _mediaDirController.text = name;
     _draft = _draft.copyWith(mediaDir: name);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已填入目录名，记得保存')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已填入目录名，记得保存')));
   }
 
   Future<void> _clearBrowseCookies() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清除浏览 Cookie？'),
+        content: const Text('部分网站可能需要重新登录。已缓存的影片会保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认清除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
     await ref.read(browseCookieStoreProvider).clearAll();
     if (!mounted) {
       return;
@@ -101,11 +121,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _errorMessage = null);
     final repo = ref.read(engineRepositoryProvider);
     try {
-      repo.saveSettings(_draft);
+      final draft = _draft;
+      await repo.runOffThread((r) => r.saveSettings(draft));
+      if (!mounted) return;
       ref.invalidate(settingsProvider);
       final isTv = await ref.read(isTelevisionProvider.future);
+      if (!mounted) return;
       await applyLanSettings(ref, isReceiver: isTv);
-      if (isTv && _draft.lanEnabled) {
+      if (!mounted) return;
+      if (isTv && draft.lanEnabled) {
         setState(() {
           _pairingPin = repo.pairingPin();
         });
@@ -117,7 +141,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
     } on EngineException catch (e) {
       final message = presentEngineError(e);
-      if (message != null) {
+      if (message != null && mounted) {
         setState(() => _errorMessage = message);
       }
     }
@@ -132,11 +156,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isTv = ref.watch(isTelevisionProvider).value == true;
+    Widget group(IconData icon, String name) => Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: context.colors.primary),
+          const SizedBox(width: 10),
+          Text(name, style: Cinema.section(false)),
+        ],
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.desktop
+              ? (MediaQuery.sizeOf(context).width - 900).clamp(84, 1600) / 2
+              : 20,
+          vertical: 16,
+        ),
         children: [
+          group(Icons.folder_outlined, '媒体与存储'),
+          if (context.desktop)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 20),
+              child: StorageMeter(),
+            ),
           TextField(
             key: const Key('settings_media_dir'),
             decoration: InputDecoration(
@@ -158,6 +203,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ],
           const SizedBox(height: 16),
+          group(Icons.download_outlined, '下载设置'),
           TextField(
             key: const Key('settings_max_concurrency'),
             decoration: const InputDecoration(
@@ -211,6 +257,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 16),
+          group(Icons.cast, '设备与投送'),
           TextField(
             key: const Key('settings_device_name'),
             decoration: const InputDecoration(
@@ -238,10 +285,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           if (isTv && _draft.lanEnabled) ...[
             const SizedBox(height: 8),
-            Text(
-              '配对码',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text('配对码', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
               _pairingPin ?? '------',
@@ -253,10 +297,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
-            const Text(
-              '配对码 60 秒后过期，请在发送端输入',
-              textAlign: TextAlign.center,
-            ),
+            const Text('配对码 60 秒后过期，请在发送端输入', textAlign: TextAlign.center),
             const SizedBox(height: 8),
             OutlinedButton(
               key: const Key('settings_refresh_pin'),
@@ -278,11 +319,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           const SizedBox(height: 16),
-          OutlinedButton(
-            key: const Key('settings_clear_browse_cookies'),
-            onPressed: _clearBrowseCookies,
-            child: const Text('清除浏览 Cookie'),
-          ),
+          if (!isTv)
+            OutlinedButton(
+              key: const Key('settings_clear_browse_cookies'),
+              onPressed: _clearBrowseCookies,
+              child: const Text('清除浏览 Cookie'),
+            ),
           const SizedBox(height: 16),
           FilledButton(
             key: const Key('settings_save'),

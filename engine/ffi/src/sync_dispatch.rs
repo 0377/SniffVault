@@ -156,6 +156,27 @@ pub unsafe extern "C" fn engine_save_settings(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engine_library_snapshot(handle: *mut EngineHandle) -> *mut c_char {
+    ffi_call(handle, Engine::library_snapshot)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engine_record_playback(
+    handle: *mut EngineHandle,
+    episode_id: *const c_char,
+    position: i64,
+    duration: i64,
+) -> *mut c_char {
+    let id = match parse_c_str(episode_id, "episode_id") {
+        Ok(id) => id,
+        Err(err) => return rust_to_c_string(err_json(err)),
+    };
+    ffi_call(handle, |engine| {
+        engine.record_playback(&id, position, (duration > 0).then_some(duration))
+    })
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engine_list_library(handle: *mut EngineHandle) -> *mut c_char {
     ffi_call(handle, |engine| engine.list_library())
 }

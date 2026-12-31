@@ -1,3 +1,6 @@
+import 'dart:async';
+import '../candidate_label.dart';
+import '../../ui/error_presenter.dart';
 import 'package:flutter/material.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
 import 'package:video_sniffing/engine/models/download_auth.dart';
@@ -6,21 +9,23 @@ import 'package:video_sniffing/features/add/widgets/episode_multi_select.dart';
 import 'package:video_sniffing/features/add/widgets/quality_picker.dart';
 
 typedef ResolveHlsCallback = Future<ResolveUrlResult> Function(String url);
-typedef EnqueueSingleCallback = String Function({
-  required String title,
-  required String url,
-  String? qualityLabel,
-  DownloadAuth? auth,
-  String? posterUrl,
-});
-typedef EnqueueEpisodesCallback = EnqueueEpisodesResult Function({
-  required String listTitle,
-  int? season,
-  required List<(int index, String title, String url)> episodes,
-  String? qualityLabel,
-  DownloadAuth? auth,
-  String? posterUrl,
-});
+typedef EnqueueSingleCallback =
+    FutureOr<String> Function({
+      required String title,
+      required String url,
+      String? qualityLabel,
+      DownloadAuth? auth,
+      String? posterUrl,
+    });
+typedef EnqueueEpisodesCallback =
+    FutureOr<EnqueueEpisodesResult> Function({
+      required String listTitle,
+      int? season,
+      required List<(int index, String title, String url)> episodes,
+      String? qualityLabel,
+      DownloadAuth? auth,
+      String? posterUrl,
+    });
 
 class ResolveWizard extends StatefulWidget {
   const ResolveWizard({
@@ -149,7 +154,7 @@ class _ResolveWizardState extends State<ResolveWizard> {
 
     setState(() => _enqueueing = true);
     try {
-      widget.enqueueSingle!(
+      await widget.enqueueSingle!(
         title: _titleController.text.trim().isEmpty
             ? (candidate.title ?? '未命名')
             : _titleController.text.trim(),
@@ -158,7 +163,13 @@ class _ResolveWizardState extends State<ResolveWizard> {
         auth: widget.auth,
         posterUrl: widget.posterUrl,
       );
-      await widget.onEnqueue(context);
+      if (mounted) await widget.onEnqueue(context);
+    } on EngineException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(presentEngineError(e) ?? '无法加入下载，请检查链接并重试')),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _enqueueing = false);
@@ -174,7 +185,7 @@ class _ResolveWizardState extends State<ResolveWizard> {
 
     setState(() => _enqueueing = true);
     try {
-      widget.enqueueEpisodes!(
+      await widget.enqueueEpisodes!(
         listTitle: _titleController.text.trim(),
         season: outcome.episodeList.season,
         episodes: _selectedEpisodes
@@ -184,7 +195,13 @@ class _ResolveWizardState extends State<ResolveWizard> {
         auth: widget.auth,
         posterUrl: widget.posterUrl,
       );
-      await widget.onEnqueue(context);
+      if (mounted) await widget.onEnqueue(context);
+    } on EngineException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(presentEngineError(e) ?? '无法加入下载，请检查链接并重试')),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _enqueueing = false);
@@ -218,6 +235,16 @@ class _ResolveWizardState extends State<ResolveWizard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Text(
+          [
+            Uri.tryParse(candidate.url)?.host ?? '',
+            candidate.kind.jsonValue.toUpperCase(),
+            ?candidate.quality?.label,
+          ].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 16),
         TextField(
           key: const Key('resolve_title_field'),
           decoration: const InputDecoration(
@@ -248,11 +275,15 @@ class _ResolveWizardState extends State<ResolveWizard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('选择资源'),
+        Text(candidates.every((c) => c.quality != null) ? '选择清晰度' : '选择资源'),
         const SizedBox(height: 8),
         ...candidates.map(
           (candidate) => ListTile(
-            title: Text(candidate.title ?? candidate.url),
+            title: Text(
+              candidateLabel(candidate),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
             subtitle: Text(
               candidate.quality?.label ?? candidate.kind.jsonValue,
             ),
@@ -309,62 +340,63 @@ class _ResolveWizardState extends State<ResolveWizard> {
   }
 
   Widget _buildEpisodeList(BuildContext context, EpisodeList episodeList) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        TextField(
-          key: const Key('resolve_series_title'),
-          controller: _titleController,
-          decoration: const InputDecoration(
-            labelText: '剧名',
-            hintText: '请输入剧名，便于合并同季分集',
-            border: OutlineInputBorder(),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: EpisodeMultiSelect(
+              header: TextField(
+                key: const Key('resolve_series_title'),
+                controller: _titleController,
+                decoration: const InputDecoration(
+                  labelText: '剧名',
+                  hintText: '请输入剧名，便于合并同季分集',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              episodeList: episodeList,
+              onSelectionChanged: (episodes) =>
+                  setState(() => _selectedEpisodes = episodes),
+            ),
           ),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 16),
-        EpisodeMultiSelect(
-          episodeList: episodeList,
-          onSelectionChanged: (episodes) =>
-              setState(() => _selectedEpisodes = episodes),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed:
-              _enqueueing ||
-                  _selectedEpisodes.isEmpty ||
-                  _titleController.text.trim().isEmpty
-              ? null
-              : _enqueueEpisodes,
-          child: const Text('下载'),
-        ),
-      ],
+          FilledButton(
+            onPressed:
+                _enqueueing ||
+                    _selectedEpisodes.isEmpty ||
+                    _titleController.text.trim().isEmpty
+                ? null
+                : _enqueueEpisodes,
+            child: const Text('下载'),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildNeedsBrowser(BuildContext context, String reason) {
     final onOpenBrowser = widget.onOpenBrowser;
-    return Padding(
+    return ListView(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('此站点需要在内置浏览中打开并登录后再解析。'),
-          if (reason.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(reason, style: Theme.of(context).textTheme.bodySmall),
-          ],
-          const Spacer(),
-          if (onOpenBrowser != null) ...[
-            FilledButton(onPressed: onOpenBrowser, child: const Text('打开内置浏览')),
-            const SizedBox(height: 8),
-          ],
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('返回'),
-          ),
+      children: [
+        const Text('此站点需要在内置浏览中打开并登录后再解析。'),
+        if (reason.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(reason, style: Theme.of(context).textTheme.bodySmall),
         ],
-      ),
+        const SizedBox(height: 24),
+        if (onOpenBrowser != null) ...[
+          FilledButton(onPressed: onOpenBrowser, child: const Text('打开内置浏览')),
+          const SizedBox(height: 8),
+        ],
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('返回'),
+        ),
+      ],
     );
   }
 }

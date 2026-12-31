@@ -27,10 +27,7 @@ class EngineException implements Exception {
 }
 
 class EnqueueEpisodesResult {
-  const EnqueueEpisodesResult({
-    required this.parentId,
-    required this.childIds,
-  });
+  const EnqueueEpisodesResult({required this.parentId, required this.childIds});
 
   final String parentId;
   final List<String> childIds;
@@ -69,7 +66,10 @@ class EngineHost {
         final errPtr = bindings.engineLastError();
         if (errPtr == nullptr) {
           throw EngineException(
-            const FfiError(kind: 'message', message: 'engine_open returned null'),
+            const FfiError(
+              kind: 'message',
+              message: 'engine_open returned null',
+            ),
           );
         }
         try {
@@ -112,7 +112,7 @@ class EngineHost {
 
     _bindings.engineUnsubscribeTaskEvents(_handle);
     _bindings.engineUnsubscribeCastEvents(_handle);
-    _bindings.engineDestroy(_handle);
+    if (_borrowers == 0) _bindings.engineDestroy(_handle);
 
     for (final completer in _pendingResolves.values) {
       if (!completer.isCompleted) {
@@ -128,6 +128,51 @@ class EngineHost {
     _castEventsPort.close();
     _taskEventController.close();
     _castEventController.close();
+  }
+
+  // Rust serializes calls on this handle. Keep it alive until every worker returns.
+  int _borrowers = 0;
+  Future<T> background<T>(T Function(EngineHost) action) async {
+    _ensureOpen();
+    _borrowers++;
+    try {
+      return await _runBorrowed(_handle.address, action);
+    } finally {
+      if (--_borrowers == 0 && _disposed) _bindings.engineDestroy(_handle);
+    }
+  }
+
+  static Future<T> _runBorrowed<T>(
+    int address,
+    T Function(EngineHost) action,
+  ) => Isolate.run(() {
+    final host = EngineHost._(
+      openNativeLibrary(),
+      Pointer.fromAddress(address),
+      ReceivePort(),
+      ReceivePort(),
+      ReceivePort(),
+    );
+    try {
+      return action(host);
+    } finally {
+      host._taskEventsPort.close();
+      host._resolvePort.close();
+      host._castEventsPort.close();
+    }
+  });
+
+  Map<String, dynamic> librarySnapshot() => _callSync(
+    _bindings.engineLibrarySnapshot,
+    (json) => json as Map<String, dynamic>,
+  );
+  void recordPlayback(String id, int position, int duration) {
+    _withUtf8(
+      id,
+      (ptr) => _callSyncVoid(
+        (h) => _bindings.engineRecordPlayback(h, ptr, position, duration),
+      ),
+    );
   }
 
   EngineSettings settings() {
@@ -224,7 +269,7 @@ class EngineHost {
           .toList(),
       'quality_label': ?qualityLabel,
       if (auth != null) ...auth.toJson(),
-      if (posterUrl != null) 'poster_url': posterUrl,
+      'poster_url': ?posterUrl,
     };
     final argsPtr = jsonEncode(args).toNativeUtf8();
     try {
@@ -275,8 +320,7 @@ class EngineHost {
       }
       _withUtf8(newUrl, (newUrlPtr) {
         _callSyncVoid(
-          (handle) =>
-              _bindings.engineRetryTask(handle, taskIdPtr, newUrlPtr),
+          (handle) => _bindings.engineRetryTask(handle, taskIdPtr, newUrlPtr),
         );
       });
     });
@@ -298,11 +342,8 @@ class EngineHost {
     _withUtf8(taskId, (taskIdPtr) {
       _withUtf8(mediaUrl, (mediaUrlPtr) {
         _callSyncVoid(
-          (handle) => _bindings.engineSetTaskMediaUrl(
-            handle,
-            taskIdPtr,
-            mediaUrlPtr,
-          ),
+          (handle) =>
+              _bindings.engineSetTaskMediaUrl(handle, taskIdPtr, mediaUrlPtr),
         );
       });
     });
@@ -348,11 +389,8 @@ class EngineHost {
     _withUtf8(itemId, (itemIdPtr) {
       _withUtf8(title, (titlePtr) {
         _callSyncVoid(
-          (handle) => _bindings.engineRenameLibraryItem(
-            handle,
-            itemIdPtr,
-            titlePtr,
-          ),
+          (handle) =>
+              _bindings.engineRenameLibraryItem(handle, itemIdPtr, titlePtr),
         );
       });
     });
@@ -362,11 +400,8 @@ class EngineHost {
     _withUtf8(episodeId, (episodeIdPtr) {
       _withUtf8(title, (titlePtr) {
         _callSyncVoid(
-          (handle) => _bindings.engineRenameEpisode(
-            handle,
-            episodeIdPtr,
-            titlePtr,
-          ),
+          (handle) =>
+              _bindings.engineRenameEpisode(handle, episodeIdPtr, titlePtr),
         );
       });
     });
@@ -412,8 +447,9 @@ class EngineHost {
     List<SniffEvent> events, {
     String? pageUrl,
   }) {
-    final eventsPtr = jsonEncode(events.map((e) => e.toJson()).toList())
-        .toNativeUtf8();
+    final eventsPtr = jsonEncode(
+      events.map((e) => e.toJson()).toList(),
+    ).toNativeUtf8();
     return _withOptionalUtf8(pageUrl, (pageUrlPtr) {
       try {
         return _callSync(
@@ -424,8 +460,9 @@ class EngineHost {
           ),
           (json) => (json as List<dynamic>)
               .map(
-                (candidate) =>
-                    ResourceCandidate.fromJson(candidate as Map<String, dynamic>),
+                (candidate) => ResourceCandidate.fromJson(
+                  candidate as Map<String, dynamic>,
+                ),
               )
               .toList(),
         );
@@ -435,10 +472,7 @@ class EngineHost {
     });
   }
 
-  Future<ResolveUrlResult> resolveUrl(
-    String url, {
-    ResolveOptions? opts,
-  }) {
+  Future<ResolveUrlResult> resolveUrl(String url, {ResolveOptions? opts}) {
     return _resolveAsync(
       (requestIdPtr, optsPtr, portId) => _withUtf8(url, (urlPtr) {
         return _bindings.engineResolveUrlAsync(
@@ -477,10 +511,7 @@ class EngineHost {
 
   void applyLanSettings({required bool isReceiver}) {
     _callSyncVoid(
-      (handle) => _bindings.engineApplyLanSettings(
-        handle,
-        isReceiver ? 1 : 0,
-      ),
+      (handle) => _bindings.engineApplyLanSettings(handle, isReceiver ? 1 : 0),
     );
     if (isReceiver) {
       _subscribeCastEvents();
@@ -533,9 +564,7 @@ class EngineHost {
       'pin': pin,
     }).toNativeUtf8();
     try {
-      _callSyncVoid(
-        (handle) => _bindings.enginePairPeer(handle, argsPtr),
-      );
+      _callSyncVoid((handle) => _bindings.enginePairPeer(handle, argsPtr));
     } finally {
       malloc.free(argsPtr);
     }
@@ -559,18 +588,13 @@ class EngineHost {
     });
   }
 
-  void castEpisode({
-    required String episodeId,
-    required String peerDeviceId,
-  }) {
+  void castEpisode({required String episodeId, required String peerDeviceId}) {
     final argsPtr = jsonEncode({
       'episode_id': episodeId,
       'peer_device_id': peerDeviceId,
     }).toNativeUtf8();
     try {
-      _callSyncVoid(
-        (handle) => _bindings.engineCastEpisode(handle, argsPtr),
-      );
+      _callSyncVoid((handle) => _bindings.engineCastEpisode(handle, argsPtr));
     } finally {
       malloc.free(argsPtr);
     }
@@ -622,8 +646,12 @@ class EngineHost {
   }
 
   Future<T> _resolveAsync<T>(
-    Pointer<Char> Function(Pointer<Utf8> requestIdPtr, Pointer<Utf8>? optsPtr, int portId)
-        invoke,
+    Pointer<Char> Function(
+      Pointer<Utf8> requestIdPtr,
+      Pointer<Utf8>? optsPtr,
+      int portId,
+    )
+    invoke,
     ResolveOptions? opts,
     T Function(Object? json) parseData,
   ) {
@@ -638,12 +666,12 @@ class EngineHost {
     }
 
     try {
-      final responsePtr = invoke(requestIdPtr, optsPtr, _resolvePort.sendPort.nativePort);
-      _consumeResponse(
-        responsePtr,
-        (_) => null,
-        allowNullData: true,
+      final responsePtr = invoke(
+        requestIdPtr,
+        optsPtr,
+        _resolvePort.sendPort.nativePort,
       );
+      _consumeResponse(responsePtr, (_) => null, allowNullData: true);
     } catch (error, stackTrace) {
       _pendingResolves.remove(requestId);
       if (!completer.isCompleted) {
@@ -682,11 +710,7 @@ class EngineHost {
 
   void _callSyncVoid(Pointer<Char> Function(Pointer<Void> handle) invoke) {
     _ensureOpen();
-    _consumeResponse(
-      invoke(_handle),
-      (_) => null,
-      allowNullData: true,
-    );
+    _consumeResponse(invoke(_handle), (_) => null, allowNullData: true);
   }
 
   T _consumeResponse<T>(
@@ -753,24 +777,15 @@ class EngineHost {
     }
   }
 
-  T _withOptionalUtf8<T>(
-    String? value,
-    T Function(Pointer<Utf8>? ptr) action,
-  ) {
+  T _withOptionalUtf8<T>(String? value, T Function(Pointer<Utf8>? ptr) action) {
     if (value == null) {
       return action(null);
     }
     return _withUtf8(value, (ptr) => action(ptr));
   }
 
-  String? _buildEnqueueOptsJson({
-    DownloadAuth? auth,
-    String? posterUrl,
-  }) {
-    final map = <String, dynamic>{
-      ...?auth?.toJson(),
-      if (posterUrl != null) 'poster_url': posterUrl,
-    };
+  String? _buildEnqueueOptsJson({DownloadAuth? auth, String? posterUrl}) {
+    final map = <String, dynamic>{...?auth?.toJson(), 'poster_url': ?posterUrl};
     return map.isEmpty ? null : jsonEncode(map);
   }
 }

@@ -56,7 +56,10 @@ abstract class EngineRepository {
   void setEpisodePosition(String episodeId, int positionMs);
 
   Future<ResolveUrlResult> resolveUrl(String url, {ResolveOptions? opts});
-  Future<List<Quality>> resolveQualities(String mediaUrl, {ResolveOptions? opts});
+  Future<List<Quality>> resolveQualities(
+    String mediaUrl, {
+    ResolveOptions? opts,
+  });
   List<ResourceCandidate> sniffUrls(List<SniffEvent> events, {String? pageUrl});
 
   void applyLanSettings({required bool isReceiver});
@@ -75,6 +78,8 @@ class EngineHostRepository implements EngineRepository {
   EngineHostRepository(this._host);
 
   final EngineHost _host;
+  Future<T> background<T>(T Function(EngineHost) action) =>
+      _host.background(action);
 
   @override
   Stream<TaskEvent> get taskEvents => _host.taskEvents;
@@ -92,7 +97,8 @@ class EngineHostRepository implements EngineRepository {
   List<LibraryItem> listLibrary() => _host.listLibrary();
 
   @override
-  List<LibraryEpisode> listEpisodes(String itemId) => _host.listEpisodes(itemId);
+  List<LibraryEpisode> listEpisodes(String itemId) =>
+      _host.listEpisodes(itemId);
 
   @override
   LibraryItem refreshLibraryPoster(String itemId, {String? pageUrl}) =>
@@ -119,12 +125,11 @@ class EngineHostRepository implements EngineRepository {
     String sourceItemId,
     String targetItemId, {
     bool deleteOrphanFiles = false,
-  }) =>
-      _host.mergeLibraryItems(
-        sourceItemId,
-        targetItemId,
-        deleteOrphanFiles: deleteOrphanFiles,
-      );
+  }) => _host.mergeLibraryItems(
+    sourceItemId,
+    targetItemId,
+    deleteOrphanFiles: deleteOrphanFiles,
+  );
 
   @override
   List<DownloadTask> listTasks() => _host.listTasks();
@@ -136,14 +141,13 @@ class EngineHostRepository implements EngineRepository {
     String? qualityLabel,
     DownloadAuth? auth,
     String? posterUrl,
-  }) =>
-      _host.enqueueSingle(
-        title: title,
-        url: url,
-        qualityLabel: qualityLabel,
-        auth: auth,
-        posterUrl: posterUrl,
-      );
+  }) => _host.enqueueSingle(
+    title: title,
+    url: url,
+    qualityLabel: qualityLabel,
+    auth: auth,
+    posterUrl: posterUrl,
+  );
 
   @override
   EnqueueEpisodesResult enqueueEpisodes({
@@ -153,15 +157,14 @@ class EngineHostRepository implements EngineRepository {
     String? qualityLabel,
     DownloadAuth? auth,
     String? posterUrl,
-  }) =>
-      _host.enqueueEpisodes(
-        listTitle: listTitle,
-        season: season,
-        episodes: episodes,
-        qualityLabel: qualityLabel,
-        auth: auth,
-        posterUrl: posterUrl,
-      );
+  }) => _host.enqueueEpisodes(
+    listTitle: listTitle,
+    season: season,
+    episodes: episodes,
+    qualityLabel: qualityLabel,
+    auth: auth,
+    posterUrl: posterUrl,
+  );
 
   @override
   void startDownloads() => _host.startDownloads();
@@ -198,12 +201,13 @@ class EngineHostRepository implements EngineRepository {
   Future<List<Quality>> resolveQualities(
     String mediaUrl, {
     ResolveOptions? opts,
-  }) =>
-      _host.resolveQualities(mediaUrl, opts: opts);
+  }) => _host.resolveQualities(mediaUrl, opts: opts);
 
   @override
-  List<ResourceCandidate> sniffUrls(List<SniffEvent> events, {String? pageUrl}) =>
-      _host.sniffUrls(events, pageUrl: pageUrl);
+  List<ResourceCandidate> sniffUrls(
+    List<SniffEvent> events, {
+    String? pageUrl,
+  }) => _host.sniffUrls(events, pageUrl: pageUrl);
 
   @override
   void applyLanSettings({required bool isReceiver}) =>
@@ -226,8 +230,7 @@ class EngineHostRepository implements EngineRepository {
     required String host,
     required int port,
     required String pin,
-  }) =>
-      _host.pairPeer(host: host, port: port, pin: pin);
+  }) => _host.pairPeer(host: host, port: port, pin: pin);
 
   @override
   List<TrustedPeer> listTrustedPeers() => _host.listTrustedPeers();
@@ -237,12 +240,53 @@ class EngineHostRepository implements EngineRepository {
       _host.removeTrustedPeer(peerDeviceId);
 
   @override
-  void castEpisode({
-    required String episodeId,
-    required String peerDeviceId,
-  }) =>
+  void castEpisode({required String episodeId, required String peerDeviceId}) =>
       _host.castEpisode(episodeId: episodeId, peerDeviceId: peerDeviceId);
 
   @override
   void stopCast() => _host.stopCast();
+}
+
+extension QueuedOperations on EngineRepository {
+  Future<T> runOffThread<T>(T Function(EngineRepository) action) async {
+    final repo = this;
+    if (repo is EngineHostRepository) {
+      return repo.background((host) => action(EngineHostRepository(host)));
+    }
+    return action(repo);
+  }
+
+  Future<String> enqueueSingleAsync({
+    required String title,
+    required String url,
+    String? qualityLabel,
+    DownloadAuth? auth,
+    String? posterUrl,
+  }) => runOffThread(
+    (repo) => repo.enqueueSingle(
+      title: title,
+      url: url,
+      qualityLabel: qualityLabel,
+      auth: auth,
+      posterUrl: posterUrl,
+    ),
+  );
+
+  Future<EnqueueEpisodesResult> enqueueEpisodesAsync({
+    required String listTitle,
+    int? season,
+    required List<(int index, String title, String url)> episodes,
+    String? qualityLabel,
+    DownloadAuth? auth,
+    String? posterUrl,
+  }) => runOffThread(
+    (repo) => repo.enqueueEpisodes(
+      listTitle: listTitle,
+      season: season,
+      episodes: episodes,
+      qualityLabel: qualityLabel,
+      auth: auth,
+      posterUrl: posterUrl,
+    ),
+  );
 }

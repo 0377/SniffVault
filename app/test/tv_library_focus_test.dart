@@ -32,7 +32,6 @@ Widget _gridApp({
         return host;
       }),
       engineRepositoryProvider.overrideWithValue(fake),
-      libraryProvider.overrideWith((ref) => items),
     ],
     child: MediaQuery(
       data: MediaQueryData(size: size),
@@ -42,6 +41,67 @@ Widget _gridApp({
 }
 
 void main() {
+  testWidgets('TV separates loading, retry and empty states', (t) async {
+    var attempt = 0;
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          shelfProvider.overrideWith((ref) async {
+            if (++attempt == 1) throw StateError('unavailable');
+            return Shelf([], {}, {});
+          }),
+        ],
+        child: const MaterialApp(home: TvLibraryGrid()),
+      ),
+    );
+    expect(find.textContaining('片库为空'), findsNothing);
+    await t.pumpAndSettle();
+    expect(find.text('重新加载片库'), findsOneWidget);
+    await t.tap(find.text('重新加载片库'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('片库为空'), findsOneWidget);
+    expect(attempt, 2);
+  });
+
+  testWidgets('TV aligns unfocused titles across films and series', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1920, 1080);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      _gridApp(
+        items: [
+          const LibraryItem(
+            id: 'focused',
+            title: 'Focus',
+            kind: LibraryItemKind.single,
+            createdAtMs: 3,
+          ),
+          _sampleItem(id: 'a', title: 'Alpha'),
+          const LibraryItem(
+            id: 'b',
+            title: 'Beta',
+            kind: LibraryItemKind.series,
+            season: 2,
+            createdAtMs: 2,
+          ),
+        ],
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tv_library_item_0')),
+        matching: find.text('Focus'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      t.getTopLeft(find.text('Alpha')).dy,
+      t.getTopLeft(find.text('Beta')).dy,
+    );
+    expect(find.textContaining('第 2 季'), findsOneWidget);
+  });
+
   testWidgets('U11 TvLibraryGrid first item is focusable', (tester) async {
     await tester.pumpWidget(
       _gridApp(

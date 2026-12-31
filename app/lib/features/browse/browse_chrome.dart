@@ -12,6 +12,7 @@ class BrowseChrome extends StatefulWidget {
     this.onBack,
     this.onForward,
     this.onReload,
+    this.onStop,
     this.onResolvePage,
   });
 
@@ -22,7 +23,7 @@ class BrowseChrome extends StatefulWidget {
   final ValueChanged<Uri>? onSubmit;
   final VoidCallback? onBack;
   final VoidCallback? onForward;
-  final VoidCallback? onReload;
+  final VoidCallback? onReload, onStop;
   final VoidCallback? onResolvePage;
 
   @override
@@ -84,13 +85,32 @@ class _BrowseChromeState extends State<BrowseChrome> {
   @override
   Widget build(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final address = TextField(
+      key: const Key('browse_url_field'),
+      controller: _urlController,
+      keyboardType: TextInputType.url,
+      textInputAction: TextInputAction.go,
+      decoration: const InputDecoration(
+        prefixIcon: Icon(Icons.language, size: 18),
+        hintText: '地址',
+        isDense: true,
+      ),
+      onChanged: (_) => setState(() => _errorMessage = null),
+      onSubmitted: _submit,
+    );
     return SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (compact)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: address,
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
             child: Row(
               children: [
                 IconButton(
@@ -104,34 +124,33 @@ class _BrowseChromeState extends State<BrowseChrome> {
                   icon: const Icon(Icons.arrow_forward),
                 ),
                 IconButton(
-                  tooltip: '刷新',
-                  onPressed: widget.onReload,
-                  icon: const Icon(Icons.refresh),
-                ),
-                Expanded(
-                  child: TextField(
-                    key: const Key('browse_url_field'),
-                    controller: _urlController,
-                    keyboardType: TextInputType.url,
-                    textInputAction: TextInputAction.go,
-                    decoration: const InputDecoration(
-                      labelText: '地址',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (_) => setState(() => _errorMessage = null),
-                    onSubmitted: _submit,
+                  tooltip: widget.onStop == null ? '刷新' : '停止加载',
+                  onPressed: widget.onStop ?? widget.onReload,
+                  icon: Icon(
+                    widget.onStop == null ? Icons.refresh : Icons.close,
                   ),
                 ),
+                if (!compact) Expanded(child: address),
                 const SizedBox(width: 8),
-                FilledButton(
-                  key: const Key('browse_resolve_page'),
-                  onPressed: _editingAddress
-                      ? () => _submit(_urlController.text)
-                      : _canResolve
-                      ? widget.onResolvePage
-                      : null,
-                  child: Text(_editingAddress ? '打开' : '解析本页'),
+                Flexible(
+                  fit: FlexFit.loose,
+                  flex: compact ? 1 : 0,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    widthFactor: compact ? null : 1,
+                    child: FilledButton(
+                      key: const Key('browse_resolve_page'),
+                      onPressed: _editingAddress
+                          ? () => _submit(_urlController.text)
+                          : _canResolve
+                          ? widget.onResolvePage
+                          : null,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(_editingAddress ? '打开' : '解析本页'),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

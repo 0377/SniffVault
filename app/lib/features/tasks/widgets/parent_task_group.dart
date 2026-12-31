@@ -6,6 +6,10 @@ import 'package:video_sniffing/engine/models/task_status.dart';
 import 'package:video_sniffing/features/tasks/widgets/task_tile.dart';
 import 'package:video_sniffing/providers/batch_sniff_parent_provider.dart';
 
+import '../../../providers/tasks_provider.dart';
+import '../../../providers/library_provider.dart';
+import '../../../providers/device_profile.dart';
+
 class ParentTaskGroup extends ConsumerWidget {
   const ParentTaskGroup({
     super.key,
@@ -33,8 +37,7 @@ class ParentTaskGroup extends ConsumerWidget {
   int _needsSniffCount() =>
       children.where((child) => child.status == TaskStatus.needsSniff).length;
 
-  int _retryableFailedCount() =>
-      children.where(taskCanRetry).length;
+  int _retryableFailedCount() => children.where(taskCanRetry).length;
 
   String _subtitle(int needsSniffCount, int retryableFailedCount) {
     return parentTaskGroupSubtitle(
@@ -51,18 +54,33 @@ class ParentTaskGroup extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (children.isEmpty) {
-      return TaskTile(
-        task: parent,
-        onPause: () => onPause(parent.id),
-        onResume: () => onResume(parent.id),
-        onCancel: () => onCancel(parent.id),
-        onRetry: () => onRetry(parent.id),
-        onRestore: () => onRestore(parent.id),
-        onEditUrlRetry: onEditUrlRetry == null
+    Widget live(DownloadTask task) => Consumer(
+      builder: (context, ref, _) {
+        final sample = ref.watch(progressProvider.select((m) => m[task.id]));
+        final cover = task.libraryItemId == null
             ? null
-            : () => onEditUrlRetry!(parent),
-      );
+            : ref.watch(
+                shelfProvider.select(
+                  (s) => s.valueOrNull?.byId[task.libraryItemId]?.posterPath,
+                ),
+              );
+        return TaskTile(
+          task: sample?.task ?? task,
+          posterPath: cover,
+          speed: sample?.speed ?? 0,
+          onPause: () => onPause(task.id),
+          onResume: () => onResume(task.id),
+          onCancel: () => onCancel(task.id),
+          onRetry: () => onRetry(task.id),
+          onRestore: () => onRestore(task.id),
+          onEditUrlRetry: onEditUrlRetry == null
+              ? null
+              : () => onEditUrlRetry!(task),
+        );
+      },
+    );
+    if (children.isEmpty) {
+      return live(parent);
     }
 
     final needsSniffCount = _needsSniffCount();
@@ -70,12 +88,14 @@ class ParentTaskGroup extends ConsumerWidget {
     final subtitle = _subtitle(needsSniffCount, retryableFailedCount);
 
     return ExpansionTile(
+      key: PageStorageKey(parent.id),
       title: Text(parent.title),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(subtitle),
-          if (needsSniffCount > 0)
+          if (needsSniffCount > 0 &&
+              ref.watch(isTelevisionProvider).valueOrNull != true)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
@@ -95,21 +115,7 @@ class ParentTaskGroup extends ConsumerWidget {
             ),
         ],
       ),
-      children: children
-          .map(
-            (child) => TaskTile(
-              task: child,
-              onPause: () => onPause(child.id),
-              onResume: () => onResume(child.id),
-              onCancel: () => onCancel(child.id),
-              onRetry: () => onRetry(child.id),
-              onRestore: () => onRestore(child.id),
-              onEditUrlRetry: onEditUrlRetry == null
-                  ? null
-                  : () => onEditUrlRetry!(child),
-            ),
-          )
-          .toList(),
+      children: children.map(live).toList(),
     );
   }
 }

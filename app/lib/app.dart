@@ -17,9 +17,8 @@ class VideoSniffingApp extends ConsumerWidget {
 
     return hostAsync.when(
       loading: () => MaterialApp(
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: ThemeMode.system,
+        theme: AppTheme.dark,
+        themeMode: ThemeMode.dark,
         home: Scaffold(
           body: SafeArea(
             child: Center(
@@ -36,9 +35,8 @@ class VideoSniffingApp extends ConsumerWidget {
         ),
       ),
       error: (error, _) => MaterialApp(
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: ThemeMode.system,
+        theme: AppTheme.dark,
+        themeMode: ThemeMode.dark,
         home: Scaffold(
           body: SafeArea(
             child: Center(
@@ -63,14 +61,11 @@ class VideoSniffingApp extends ConsumerWidget {
         final router = ref.watch(appRouterProvider);
         return MaterialApp.router(
           title: '嗅影库',
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: ThemeMode.system,
+          theme: AppTheme.dark,
+          themeMode: ThemeMode.dark,
           routerConfig: router,
           builder: (context, child) => DeepLinkHost(
-            child: CastReceiverHost(
-              child: child ?? const SizedBox.shrink(),
-            ),
+            child: CastReceiverHost(child: child ?? const SizedBox.shrink()),
           ),
         );
       },

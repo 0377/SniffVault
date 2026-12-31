@@ -38,6 +38,16 @@ pub async fn download_mp4(
     output_mp4: &Path,
     checkpoint: Option<Checkpoint>,
 ) -> Result<(PathBuf, u64), EngineError> {
+    download_mp4_reporting(ctx, url, output_mp4, checkpoint, |_, _| {}).await
+}
+
+pub(crate) async fn download_mp4_reporting(
+    ctx: &Mp4Context<'_>,
+    url: &str,
+    output_mp4: &Path,
+    checkpoint: Option<Checkpoint>,
+    mut sample: impl FnMut(u64, Option<u64>),
+) -> Result<(PathBuf, u64), EngineError> {
     std::fs::create_dir_all(ctx.temp_dir)?;
     if let Some(parent) = output_mp4.parent() {
         std::fs::create_dir_all(parent)?;
@@ -104,10 +114,15 @@ pub async fn download_mp4(
     };
 
     let mut bytes_done = start;
+    let mut last = None::<std::time::Instant>;
     let mut response = response;
     while let Some(chunk) = response.chunk().await? {
         file.write_all(&chunk).await?;
         bytes_done += chunk.len() as u64;
+        if last.is_none_or(|time| time.elapsed().as_millis() >= 200) || Some(bytes_done) == total {
+            sample(bytes_done, total);
+            last = Some(std::time::Instant::now());
+        }
     }
     file.flush().await?;
 

@@ -543,6 +543,20 @@ impl Engine {
         self.library.get_episode(episode_id)
     }
 
+    pub fn library_snapshot(&self) -> Result<crate::LibrarySnapshot, EngineError> {
+        self.library.snapshot()
+    }
+
+    pub fn record_playback(
+        &self,
+        episode_id: &str,
+        position_ms: i64,
+        duration_ms: Option<i64>,
+    ) -> Result<(), EngineError> {
+        self.library
+            .record_playback(episode_id, position_ms, duration_ms, Self::now_ms())
+    }
+
     pub fn set_episode_position(
         &self,
         episode_id: &str,

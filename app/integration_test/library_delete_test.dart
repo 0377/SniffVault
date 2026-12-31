@@ -1,3 +1,4 @@
+import 'package:video_sniffing/features/library/widgets/library_card.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -19,14 +20,19 @@ void main() {
       stopBeforePlay: true,
       onLibraryReady: (tester, mediaPath) async {
         await tester.tap(
-          find.descendant(
-            of: find.byKey(const Key('library_list')),
-            matching: find.byType(ListTile),
-          ).first,
+          find
+              .descendant(
+                of: find.byKey(const Key('library_list')),
+                matching: find.byType(LibraryCard),
+              )
+              .first,
         );
         await pumpUntil(
           tester,
-          () => find.byKey(const Key('library_detail_menu')).evaluate().isNotEmpty,
+          () => find
+              .byKey(const Key('library_detail_menu'))
+              .evaluate()
+              .isNotEmpty,
         );
 
         // PopupMenuButton 在 macOS 集成测中常落在 AppBar 可视区外；用 TV Shortcuts 同路径触发删除。
