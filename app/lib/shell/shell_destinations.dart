@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 「添加」分支在 [StatefulShellRoute] 中的索引（仅文档/测试引用）。
 const kAddShellBranchIndex = 3;

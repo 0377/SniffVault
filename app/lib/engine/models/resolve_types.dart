@@ -1,5 +1,6 @@
 enum MediaKind {
   mp4('mp4'),
+  webm('webm'),
   hls('hls'),
   other('other');
 

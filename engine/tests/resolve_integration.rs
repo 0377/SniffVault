@@ -180,6 +180,40 @@ async fn r6_cookie_auth() {
 }
 
 #[tokio::test]
+async fn signed_media_candidates_are_stable_and_match_direct_links() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path()).unwrap();
+    let urls = [
+        "https://x/A.mp4?sig=X",
+        "https://x/a.mp4?sig=X",
+        "https://x/a.mp4?sig=x",
+        "https://x/a.mp4?sig=x#t=1",
+        "https://x/B.mp4?redirect=.m3u8",
+        "https://x/video/1",
+        "https://x/page?file=a.mp4",
+        "https://x/clip.mp4.html",
+        "file:///a.mp4",
+        "https://x/mpegurl",
+        "https://x/m.webm?sig=A",
+    ];
+    let events: Vec<_> = urls
+        .iter()
+        .map(|url| SniffEvent {
+            url: url.to_string(),
+            page_url: None,
+            initiator: SniffInitiator::Media,
+        })
+        .collect();
+    let out = engine.sniff_urls(&events, None);
+    assert_eq!(
+        out.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(),
+        [urls[0], urls[1], urls[2], urls[4], urls[10]]
+    );
+    assert_eq!(out[3].kind, MediaKind::Mp4);
+    assert_eq!(serde_json::to_string(&out[4].kind).unwrap(), r#""webm""#);
+}
+
+#[tokio::test]
 async fn r7_sniff_urls_dedups() {
     let dir = tempdir().unwrap();
     let engine = Engine::open(dir.path()).unwrap();

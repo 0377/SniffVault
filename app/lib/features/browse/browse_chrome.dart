@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_sniffing/features/browse/browse_url.dart';
 
 class BrowseChrome extends StatefulWidget {
@@ -7,6 +7,7 @@ class BrowseChrome extends StatefulWidget {
     this.canGoBack = false,
     this.canGoForward = false,
     this.resolveEnabled = true,
+    this.navigationEnabled = true,
     this.url,
     this.onSubmit,
     this.onBack,
@@ -19,6 +20,7 @@ class BrowseChrome extends StatefulWidget {
   final bool canGoBack;
   final bool canGoForward;
   final bool resolveEnabled;
+  final bool navigationEnabled;
   final String? url;
   final ValueChanged<Uri>? onSubmit;
   final VoidCallback? onBack;
@@ -70,6 +72,7 @@ class _BrowseChromeState extends State<BrowseChrome> {
   }
 
   void _submit(String raw) {
+    if (!widget.navigationEnabled) return;
     final error = browseUrlError(raw);
     setState(() => _errorMessage = error);
     if (error != null) {
@@ -87,6 +90,7 @@ class _BrowseChromeState extends State<BrowseChrome> {
     final errorColor = Theme.of(context).colorScheme.error;
     final compact = MediaQuery.sizeOf(context).width < 600;
     final address = TextField(
+      enabled: widget.navigationEnabled,
       key: const Key('browse_url_field'),
       controller: _urlController,
       keyboardType: TextInputType.url,
@@ -115,17 +119,23 @@ class _BrowseChromeState extends State<BrowseChrome> {
               children: [
                 IconButton(
                   tooltip: '后退',
-                  onPressed: widget.canGoBack ? widget.onBack : null,
+                  onPressed: widget.navigationEnabled && widget.canGoBack
+                      ? widget.onBack
+                      : null,
                   icon: const Icon(Icons.arrow_back),
                 ),
                 IconButton(
                   tooltip: '前进',
-                  onPressed: widget.canGoForward ? widget.onForward : null,
+                  onPressed: widget.navigationEnabled && widget.canGoForward
+                      ? widget.onForward
+                      : null,
                   icon: const Icon(Icons.arrow_forward),
                 ),
                 IconButton(
                   tooltip: widget.onStop == null ? '刷新' : '停止加载',
-                  onPressed: widget.onStop ?? widget.onReload,
+                  onPressed: widget.navigationEnabled
+                      ? widget.onStop ?? widget.onReload
+                      : null,
                   icon: Icon(
                     widget.onStop == null ? Icons.refresh : Icons.close,
                   ),
@@ -140,7 +150,9 @@ class _BrowseChromeState extends State<BrowseChrome> {
                     widthFactor: compact ? null : 1,
                     child: FilledButton(
                       key: const Key('browse_resolve_page'),
-                      onPressed: _editingAddress
+                      onPressed: !widget.navigationEnabled
+                          ? null
+                          : _editingAddress
                           ? () => _submit(_urlController.text)
                           : _canResolve
                           ? widget.onResolvePage

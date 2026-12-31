@@ -144,8 +144,7 @@
 | `cargo clippy --manifest-path engine/Cargo.toml --all-targets --all-features -- -D warnings` | 通过 |
 | `dart format --output=none --set-exit-if-changed $files` | 本次 52 个改动及新增 Dart 文件通过 |
 | `flutter test --no-pub -r expanded` | 199 通过 |
-| `flutter analyze --no-pub` | 退出码 1，83 条弃用信息。其中 81 条为 Flutter Material 导入，其余为 TickerMode.of、getDirectoryPath |
-| `flutter analyze --no-pub --no-fatal-infos` | 通过，0 错误、0 警告。未关闭项目诊断 |
+| `flutter analyze --no-pub` | 迁移后复测通过，0 错误、0 警告、0 提示。已替换 81 处 Material 导入、`TickerMode.of` 和 `FilePicker.getDirectoryPath`，保留原有诊断规则 |
 | `flutter test --no-pub -d windows integration_test/<名称>_test.dart -r expanded` | 10 组 17 项全部通过 |
 | `flutter build windows --profile --no-pub -t lib/main.dart` | 正式入口构建通过 |
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 import '../candidate_label.dart';
 import '../../ui/error_presenter.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
 import 'package:video_sniffing/engine/models/download_auth.dart';
 import 'package:video_sniffing/engine/models/resolve_types.dart';

@@ -1,5 +1,6 @@
 mod classify;
 mod dedup;
+pub(crate) use classify::classify_media_url;
 
 use crate::types::{ResourceCandidate, SniffEvent};
 

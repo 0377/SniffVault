@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_sniffing/engine/models/resolve_types.dart';
 
 class QualityPicker extends StatelessWidget {

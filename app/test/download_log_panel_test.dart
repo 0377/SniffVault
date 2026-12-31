@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_sniffing/engine/models/download_log_entry.dart';
 import 'package:video_sniffing/engine/models/download_task.dart';

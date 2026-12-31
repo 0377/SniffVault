@@ -2,6 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_sniffing/features/browse/sniff_script.dart';
 
 void main() {
+  test('AJAX scans preserve signed queries and check the path only', () {
+    const body =
+        '{"a":"https://cdn.test/A.MP4?sig=x%2Fy&n=1","b":"../v.webm?k=a+b","c":"/watch?src=x.mp4","d":"https://x/a.mp4.html"}';
+    expect(scanMediaUrls(body, 'https://site.test/dir/page'), [
+      'https://cdn.test/A.MP4?sig=x%2Fy&n=1',
+      'https://site.test/v.webm?k=a+b',
+    ]);
+  });
+
   test('sniff script hooks fetch and XMLHttpRequest via SniffChannel', () {
     expect(sniffScript, contains('fetch'));
     expect(sniffScript, contains('XMLHttpRequest'));

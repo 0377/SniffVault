@@ -180,8 +180,8 @@ char *engine_retry_task(
 
 ### 5.1 依赖
 
-- 新增 **`file_picker`**（`^8.0.0` 或与当前 Flutter SDK 兼容的最新稳定版）。
-- 使用 `FilePicker.platform.getDirectoryPath()`；**不** 引入第二套桌面 `file_selector`，降低维护面。
+- 使用 `file_picker: ^13.4.0` 的 `FilePicker.pickDirectory()`，不引入第二套桌面选择器。
+- 从文件 URI 或 Android 外部存储树 URI 提取路径，沿用单层目录名校验。根目录和无法还原目录名的文档标识按无法识别处理。取消或平台选择失败时保留原输入。
 
 ### 5.2 目录名提取（`app/lib/features/settings/media_dir_picker.dart`）
 

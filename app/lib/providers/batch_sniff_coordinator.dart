@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_sniffing/engine/engine_host.dart';
+import 'package:video_sniffing/features/browse/browse_url.dart';
 import 'package:video_sniffing/engine/models/download_task.dart';
 import 'package:video_sniffing/engine/models/resolve_types.dart';
 import 'package:video_sniffing/engine/models/sniff_types.dart';
@@ -17,26 +19,20 @@ ResourceCandidate? pickSniffCandidate(
   List<ResourceCandidate> candidates,
   List<SniffEvent> events,
 ) {
-  if (candidates.isEmpty) {
-    return null;
+  final mediaUrls = events
+      .where((event) => event.initiator == SniffInitiator.media)
+      .map((event) => event.url)
+      .toSet();
+  for (final kind in [MediaKind.hls, MediaKind.mp4, MediaKind.webm]) {
+    final matches = candidates.where((c) => c.kind == kind);
+    if (matches.isNotEmpty) {
+      return matches.firstWhere(
+        (c) => mediaUrls.contains(c.url),
+        orElse: () => matches.first,
+      );
+    }
   }
-
-  final hls = candidates.where((c) => c.kind == MediaKind.hls).toList();
-  if (hls.isNotEmpty) {
-    final mediaUrls = events
-        .where((event) => event.initiator == SniffInitiator.media)
-        .map((event) => event.url)
-        .toSet();
-    final preferred = hls.where((c) => mediaUrls.contains(c.url)).toList();
-    return (preferred.isNotEmpty ? preferred : hls).first;
-  }
-
-  final mp4 = candidates.where((c) => c.kind == MediaKind.mp4).toList();
-  if (mp4.isNotEmpty) {
-    return mp4.first;
-  }
-
-  return candidates.first;
+  return null;
 }
 
 typedef BatchSniffLoadUrl = Future<void> Function(Uri url);
@@ -56,7 +52,7 @@ class BatchSniffCoordinator {
   factory BatchSniffCoordinator(Ref ref) {
     return BatchSniffCoordinator._(
       repo: ref.watch(engineRepositoryProvider),
-      session: ref.watch(browseSessionProvider),
+      session: ref.watch(browseSessionProvider.notifier),
       ensureDownloads: () =>
           ref.read(downloadCoordinatorProvider).ensureDownloads(),
       debounce: BrowseSession.sniffDebounce,
@@ -141,7 +137,12 @@ class BatchSniffCoordinator {
         break;
       }
       onProgress?.call(index + 1, total);
-      await _processEpisode(children[index], loadUrl);
+      try {
+        await _processEpisode(children[index], loadUrl);
+      } on EngineException catch (error) {
+        // A rejected candidate or a task changed while the page was loading.
+        if (error.error.kind != 'invalid_arg') rethrow;
+      }
     }
     if (!_cancelled) {
       onComplete?.call();
@@ -169,14 +170,16 @@ class BatchSniffCoordinator {
     if (_cancelled) {
       return;
     }
-    final uri = Uri.parse(task.sourceUrl);
+    final uri = parseBrowseUrl(task.sourceUrl);
+    if (uri == null) return;
     await loadUrl(uri);
     if (_cancelled) {
       return;
     }
 
-    final candidate = await _waitForCandidate(pageUrl: uri.toString());
-    if (candidate == null || _cancelled) {
+    final navigation = _session.navigationId;
+    final candidate = await _waitForCandidate(uri, navigation);
+    if (candidate == null || !_active(uri, navigation)) {
       return;
     }
 
@@ -184,21 +187,34 @@ class BatchSniffCoordinator {
     _ensureDownloads();
   }
 
-  Future<ResourceCandidate?> _waitForCandidate({required String pageUrl}) async {
+  bool _active(Uri page, int navigation) =>
+      !_cancelled &&
+      _session.navigationId == navigation &&
+      _session.currentUrl == page;
+
+  Future<ResourceCandidate?> _waitForCandidate(Uri page, int navigation) async {
     final deadline = DateTime.now().add(_episodeTimeout);
-    while (DateTime.now().isBefore(deadline) && !_cancelled) {
+    while (DateTime.now().isBefore(deadline) && _active(page, navigation)) {
       await Future<void>.delayed(_debounce);
-      if (_cancelled) {
+      if (!_active(page, navigation) || !DateTime.now().isBefore(deadline)) {
         return null;
       }
 
+      final events = _session.sniffEvents
+          .where(
+            (event) =>
+                event.pageUrl == null || Uri.tryParse(event.pageUrl!) == page,
+          )
+          .toList();
       final candidates = _session.candidates.isNotEmpty
           ? _session.candidates
-          : _repo.sniffUrls(
-              _session.sniffEvents,
-              pageUrl: pageUrl,
-            );
-      final picked = pickSniffCandidate(candidates, _session.sniffEvents);
+          : _repo.sniffUrls(events, pageUrl: page.toString());
+      final picked = pickSniffCandidate(
+        candidates
+            .where((c) => c.pageUrl == null || Uri.tryParse(c.pageUrl!) == page)
+            .toList(),
+        events,
+      );
       if (picked != null) {
         return picked;
       }
@@ -210,5 +226,7 @@ class BatchSniffCoordinator {
 }
 
 final batchSniffCoordinatorProvider = Provider<BatchSniffCoordinator>((ref) {
-  return BatchSniffCoordinator(ref);
+  final coordinator = BatchSniffCoordinator(ref);
+  ref.onDispose(coordinator.cancel);
+  return coordinator;
 });

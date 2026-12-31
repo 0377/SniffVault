@@ -2,26 +2,6 @@ use crate::download::hls::playlist::{list_master_variants, parse_media_playlist}
 use crate::error::EngineError;
 use crate::types::{MediaKind, Quality, ResourceCandidate};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) enum EntryKind {
-    DirectMp4,
-    M3u8,
-    WebPage,
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn classify_entry_url(url: &str) -> EntryKind {
-    let lower = url.to_ascii_lowercase();
-    if lower.contains(".m3u8") {
-        return EntryKind::M3u8;
-    }
-    if lower.contains(".mp4") {
-        return EntryKind::DirectMp4;
-    }
-    EntryKind::WebPage
-}
-
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum ResolveMediaResult {
     Single(ResourceCandidate),

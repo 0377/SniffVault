@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_sniffing/engine/models/library_episode.dart';
 
 import '../../../ui/app_theme.dart';

@@ -36,6 +36,8 @@ class BrowseSession extends ChangeNotifier {
   final CookieExporter cookies;
   final SniffAccumulator _accumulator = SniffAccumulator();
   Timer? _sniffDebounce;
+  int _navigationId = 0;
+  int get navigationId => _navigationId;
 
   Uri? currentUrl;
   Uri? pendingLoadUrl;
@@ -56,6 +58,7 @@ class BrowseSession extends ChangeNotifier {
   }
 
   void onTopLevelNavigation(Uri url) {
+    _navigationId++;
     _sniffDebounce?.cancel();
     _sniffDebounce = null;
     currentUrl = url;

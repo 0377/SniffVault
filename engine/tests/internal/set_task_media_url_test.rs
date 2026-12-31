@@ -27,6 +27,27 @@ fn sample(id: &str, status: TaskStatus, error_message: Option<&str>) -> Download
 }
 
 #[test]
+fn signed_media_webm_can_resume_but_html_cannot() {
+    let dir = tempdir().unwrap();
+    TaskStore::open(&dir.path().join("tasks.db"))
+        .unwrap()
+        .upsert(&sample("webm", TaskStatus::NeedsSniff, Some("needs_sniff")))
+        .unwrap();
+    let mut engine = Engine::open(dir.path()).unwrap();
+    for url in [
+        "https://x/video/1",
+        "https://x/watch?src=a.mp4",
+        "file:///a.mp4",
+    ] {
+        assert!(engine.set_task_media_url("webm", url).is_err());
+    }
+    engine
+        .set_task_media_url("webm", "https://x/file.webm?key=A")
+        .unwrap();
+    assert_eq!(engine.list_tasks().unwrap()[0].status, TaskStatus::Queued);
+}
+
+#[test]
 fn set_task_media_url_needs_sniff_to_queued() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("tasks.db");

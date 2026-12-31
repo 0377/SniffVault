@@ -2,7 +2,7 @@ import 'package:video_sniffing/providers/engine_repository.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
@@ -58,11 +58,12 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   int? _batchSniffCurrent;
   int? _batchSniffTotal;
   BrowseSession? _batchSniffSession;
+  BatchSniffCoordinator? _batchCoordinator;
 
   @override
   void dispose() {
     if (_batchSniffStarted) {
-      ref.read(batchSniffCoordinatorProvider).cancel();
+      _batchCoordinator?.cancel();
       ref.read(batchSniffParentIdProvider.notifier).state = null;
     }
     _setFloatingVisibility(false);
@@ -174,13 +175,19 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
             }
           },
           onPageFinished: (url) async {
-            if (!mounted || url == 'about:blank') return;
+            if (!mounted ||
+                url == 'about:blank' ||
+                Uri.tryParse(url) != session.currentUrl) {
+              return;
+            }
             if (url == _lastMainFrameUrl ||
                 url == _pendingLoadUrl?.toString()) {
               setState(() => _pageLoading = false);
             }
             try {
-              await _controller?.runJavaScript(sniffScript);
+              await _controller?.runJavaScript(
+                sniffScriptForNavigation(session.navigationId),
+              );
             } catch (_) {}
             await _refreshHistoryButtons();
           },
@@ -205,9 +212,11 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
   }
 
   void _onJsMessage(BrowseSession session, String message) {
+    if (!mounted) return;
     final request = hookRequestFromJsMessage(
       message,
       pageUrl: session.currentUrl?.toString(),
+      navigationId: session.navigationId,
     );
     if (request == null) {
       return;
@@ -263,6 +272,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
     session.onTopLevelNavigation(uri);
+    _lastMainFrameUrl = uri.toString();
     await _loadUrl(uri);
   }
 
@@ -277,29 +287,37 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     _batchSniffStarted = true;
     _batchSniffSession = ref.read(browseSessionProvider);
     final coordinator = ref.read(batchSniffCoordinatorProvider);
+    _batchCoordinator = coordinator;
     unawaited(
-      coordinator.start(
-        parentId: parentId,
-        loadUrl: _loadUrlForBatchSniff,
-        onProgress: (current, total) {
-          if (mounted) {
-            setState(() {
-              _batchSniffCurrent = current;
-              _batchSniffTotal = total;
-            });
-          }
-        },
-        onComplete: () {
-          if (mounted) {
-            _finishBatchSniff();
-          }
-        },
-      ),
+      coordinator
+          .start(
+            parentId: parentId,
+            loadUrl: _loadUrlForBatchSniff,
+            onProgress: (current, total) {
+              if (mounted) {
+                setState(() {
+                  _batchSniffCurrent = current;
+                  _batchSniffTotal = total;
+                });
+              }
+            },
+            onComplete: () {
+              if (mounted) {
+                _finishBatchSniff();
+              }
+            },
+          )
+          .onError<EngineException>((error, _) {
+            if (mounted && _batchCoordinator == coordinator) {
+              _showEngineError(error);
+              _finishBatchSniff();
+            }
+          }),
     );
   }
 
   void _cancelBatchSniff() {
-    ref.read(batchSniffCoordinatorProvider).cancel();
+    _batchCoordinator?.cancel();
     _finishBatchSniff();
   }
 
@@ -312,6 +330,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       _batchSniffCurrent = null;
       _batchSniffTotal = null;
       _batchSniffSession = null;
+      _batchCoordinator = null;
     });
     ref.read(batchSniffParentIdProvider.notifier).state = null;
     ref.invalidate(taskSnapshotProvider);
@@ -487,7 +506,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final batchSniffActive = _batchSniffActive;
     final showView =
         !Platform.isWindows ||
-        (TickerMode.of(context) &&
+        (TickerMode.valuesOf(context).enabled &&
             ModalRoute.isCurrentOf(context) != false &&
             !_resolving);
     _setFloatingVisibility(showView && _loadError == null);
@@ -503,6 +522,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
           children: [
             BrowseChrome(
               url: address,
+              navigationEnabled: !batchSniffActive,
               resolveEnabled:
                   !_pageLoading && _loadError == null && !batchSniffActive,
               canGoBack: _canGoBack,
@@ -551,7 +571,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
                   ? const SizedBox.shrink()
                   : WebViewWidget(controller: controller),
             ),
-            if (session.candidates.isNotEmpty &&
+            if (!batchSniffActive &&
+                session.candidates.isNotEmpty &&
                 MediaQuery.viewInsetsOf(context).bottom == 0)
               Material(
                 color: Theme.of(context).colorScheme.surfaceContainer,

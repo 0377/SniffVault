@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -313,19 +313,23 @@ void _ensureMediaKit() {
   MediaKit.ensureInitialized();
 }
 
+Future<Player> _waitForPlayer(WidgetTester tester) async {
+  // The loading scaffold already has a back button before Video is mounted.
+  final video = find.byType(Video);
+  await _pumpUntilCondition(tester, () {
+    if (find.text('找不到分集').evaluate().isNotEmpty) {
+      fail('Player could not find the requested episode');
+    }
+    return video.evaluate().isNotEmpty;
+  });
+  return tester.widget<Video>(video).controller.player;
+}
+
 Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
   _ensureMediaKit();
   await _openLibraryDetailForTitle(tester, title);
   await _tapFilledButton(tester, '播放');
-  await _pumpUntilCondition(
-    tester,
-    () => find.byType(Video).evaluate().isNotEmpty,
-    timeout: const Duration(seconds: 15),
-  );
-  final player = tester
-      .widget<Video>(find.byType(Video).first)
-      .controller
-      .player;
+  final player = await _waitForPlayer(tester);
   await _pumpUntilCondition(
     tester,
     () => player.state.position.inMilliseconds >= 1200,
@@ -367,25 +371,15 @@ Future<void> _runPlayerResumeFlow(WidgetTester tester, String title) async {
   expect(restored.positionMs, lessThan(restored.durationMs!));
   expect(restored.durationMs, episodes.first.durationMs);
   await tester.tap(find.text('继续播放'));
+  final resumed = await _waitForPlayer(tester);
   await _pumpUntilCondition(
     tester,
-    () =>
-        find.byType(Video).evaluate().isNotEmpty &&
-        tester
-                .widget<Video>(find.byType(Video).first)
-                .controller
-                .player
-                .state
-                .position
-                .inMilliseconds >
-            0,
+    () => resumed.state.position.inMilliseconds > 0,
   );
-  final resumed = tester
-      .widget<Video>(find.byType(Video).first)
-      .controller
-      .player
-      .state;
-  expect(resumed.position.inMilliseconds, closeTo(restored.positionMs, 500));
+  expect(
+    resumed.state.position.inMilliseconds,
+    closeTo(restored.positionMs, 500),
+  );
   tester.widget<IconButton>(find.byKey(const Key('player_back'))).onPressed!();
   await _pumpUntilCondition(
     tester,
@@ -479,7 +473,7 @@ Future<void> runQualityAndSeries(WidgetTester t) async {
         t,
         () => find.text('Series · 第 2 集').evaluate().isNotEmpty,
       );
-      final p = t.widget<Video>(find.byType(Video).first).controller.player;
+      final p = await _waitForPlayer(t);
       await _pumpUntilCondition(t, () => p.state.position.inMilliseconds > 0);
       final actual = p.state.position.inMilliseconds;
       expect(actual, closeTo(ep.positionMs, 500));
@@ -565,7 +559,7 @@ Future<void> runQualityAndSeries(WidgetTester t) async {
       t,
       () => find.byTooltip('选集').hitTestable().evaluate().isNotEmpty,
     );
-    final p = t.widget<Video>(find.byType(Video).first).controller.player;
+    final p = await _waitForPlayer(t);
     await t.tap(find.byTooltip('选集'));
     await _pumpUntilCondition(
       t,
@@ -576,10 +570,7 @@ Future<void> runQualityAndSeries(WidgetTester t) async {
       t,
       () => find.text('Series · 第 2 集').evaluate().isNotEmpty,
     );
-    expect(
-      t.widget<Video>(find.byType(Video).first).controller.player,
-      same(p),
-    );
+    expect(await _waitForPlayer(t), same(p));
     await _pumpUntilCondition(t, () => p.state.position.inMilliseconds >= 1200);
     await p.pause();
     await t.binding.handlePopRoute();

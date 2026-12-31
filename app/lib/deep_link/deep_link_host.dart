@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_sniffing/deep_link/deep_link_providers.dart';
 import 'package:video_sniffing/deep_link/ingress_uri.dart';

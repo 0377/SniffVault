@@ -2,6 +2,7 @@ use crate::download::hls::playlist::{parse_media_playlist, MediaPlaylist};
 use crate::download::mp4::mp4_part_path;
 use crate::download::paths::output_filename;
 use crate::error::EngineError;
+use crate::resolve::is_hls_url;
 use crate::tasks::TaskStore;
 use crate::types::DownloadTask;
 use serde::{Deserialize, Serialize};
@@ -68,11 +69,6 @@ pub(crate) fn persist_hls_snapshot(
     std::fs::write(temp_dir.join(HLS_MEDIA_URL_FILE), media_url)?;
     std::fs::write(temp_dir.join(HLS_MEDIA_PLAYLIST_FILE), playlist_body)?;
     Ok(())
-}
-
-fn is_hls_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.contains(".m3u8") || lower.ends_with("m3u8")
 }
 
 type HlsSegmentScan = (Vec<u32>, Vec<String>);

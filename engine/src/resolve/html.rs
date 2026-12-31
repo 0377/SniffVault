@@ -99,26 +99,14 @@ pub(crate) fn scan_media_urls(html: &str, base_url: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut urls = Vec::new();
 
-    for matched in abs_media_re().find_iter(html) {
-        let url = matched.as_str().to_string();
-        if seen.insert(url.clone()) {
-            urls.push(url);
-        }
-    }
-
-    for caps in rel_media_re().captures_iter(html) {
-        let Some(path) = caps.get(1) else {
+    for caps in media_re().captures_iter(html) {
+        let raw = caps.get(1).unwrap_or_else(|| caps.get(0).unwrap()).as_str();
+        let Ok(joined) = base.join(&raw.replace("&amp;", "&")) else {
             continue;
         };
-        let path = path.as_str();
-        if path.starts_with("http://") || path.starts_with("https://") {
-            continue;
-        }
-        if let Ok(joined) = base.join(path) {
-            let url = joined.to_string();
-            if seen.insert(url.clone()) {
-                urls.push(url);
-            }
+        let url = joined.to_string();
+        if !super::source_is_web_page(&url) && seen.insert(url.clone()) {
+            urls.push(url);
         }
     }
 
@@ -127,7 +115,7 @@ pub(crate) fn scan_media_urls(html: &str, base_url: &str) -> Vec<String> {
 
 pub(crate) fn pick_preferred_media_url(urls: &[String]) -> Option<String> {
     urls.iter()
-        .find(|url| url.to_ascii_lowercase().contains(".m3u8"))
+        .find(|url| super::is_hls_url(url))
         .or_else(|| urls.first())
         .cloned()
 }
@@ -210,14 +198,14 @@ fn href_index_res() -> &'static [Regex] {
     })
 }
 
-fn abs_media_re() -> &'static Regex {
+fn media_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"https?://[^\s"'<>]+\.(?:m3u8|mp4)"#).unwrap())
-}
-
-fn rel_media_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"["']([^"']+\.(?:m3u8|mp4))["']"#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?i)["']([^\s"'<>]+\.(?:m3u8|mp4|webm)(?:[?#][^\s"'<>]*)?)["']|https?://[^\s"'<>]+"#,
+        )
+        .unwrap()
+    })
 }
 
 #[cfg(test)]
@@ -235,6 +223,24 @@ mod tests {
         assert_eq!(list.episodes[0].index, 1);
         assert!(list.episodes[0].url.contains("/ep/1"));
         assert!(list.episodes[0].quality_options.is_empty());
+    }
+
+    #[test]
+    fn signed_media_urls_preserve_queries_and_reject_page_lookalikes() {
+        let urls = scan_media_urls(
+            r#"<video src="https://cdn.test/A.MP4?sig=Ab%2Fc&amp;id=2"></video>
+               <script>var u='../h/list.m3u8?v=HD&key=x+y';</script>
+               <a href="/watch?next=a.mp4">page</a>
+               <a href="https://cdn.test/v.mp4.html">page</a>"#,
+            "https://page.test/series/play",
+        );
+        assert_eq!(
+            urls,
+            [
+                "https://cdn.test/A.MP4?sig=Ab%2Fc&id=2",
+                "https://page.test/h/list.m3u8?v=HD&key=x+y"
+            ]
+        );
     }
 
     #[test]

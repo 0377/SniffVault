@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../engine/models/library_item.dart';
 import '../../../ui/app_theme.dart';
 import 'poster_thumbnail.dart';

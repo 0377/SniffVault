@@ -5,26 +5,28 @@ use crate::types::{MediaKind, ResourceCandidate};
 pub(crate) fn normalize_sniff_url(url: &str) -> Option<String> {
     let mut parsed = url::Url::parse(url).ok()?;
     parsed.set_fragment(None);
-    Some(parsed.as_str().to_ascii_lowercase())
+    Some(parsed.into())
 }
 
 pub(crate) fn dedup_candidates(candidates: Vec<ResourceCandidate>) -> Vec<ResourceCandidate> {
-    let mut by_key: HashMap<String, ResourceCandidate> = HashMap::new();
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    let mut ordered: Vec<ResourceCandidate> = Vec::new();
     for candidate in candidates {
         let Some(key) = normalize_sniff_url(&candidate.url) else {
             continue;
         };
         match by_key.get(&key) {
             None => {
-                by_key.insert(key, candidate);
+                by_key.insert(key, ordered.len());
+                ordered.push(candidate);
             }
-            Some(existing) if prefer_kind(&candidate.kind, &existing.kind) => {
-                by_key.insert(key, candidate);
+            Some(&index) if prefer_kind(&candidate.kind, &ordered[index].kind) => {
+                ordered[index] = candidate;
             }
             Some(_) => {}
         }
     }
-    by_key.into_values().collect()
+    ordered
 }
 
 fn prefer_kind(new: &MediaKind, existing: &MediaKind) -> bool {
@@ -48,7 +50,7 @@ mod tests {
         };
         let b = ResourceCandidate {
             id: "2".into(),
-            url: "https://x/stream.m3u8".into(),
+            url: "https://x/Stream.m3u8".into(),
             title: None,
             kind: MediaKind::Hls,
             quality: None,

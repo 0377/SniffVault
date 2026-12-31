@@ -10,10 +10,9 @@ use crate::download::http::HttpClient;
 use crate::error::EngineError;
 use crate::types::{MediaKind, Quality, ResolveOptions, ResolveOutcome, ResolveUrlResult};
 
+use crate::sniff::classify_media_url;
 use html::{extract_episode_list, extract_poster_url, pick_preferred_media_url, scan_media_urls};
-use media::{
-    candidates_from_m3u8_body, classify_entry_url, make_candidate, EntryKind, ResolveMediaResult,
-};
+use media::{candidates_from_m3u8_body, make_candidate, ResolveMediaResult};
 
 pub(crate) async fn resolve_url(
     http: &HttpClient,
@@ -26,19 +25,14 @@ pub(crate) async fn resolve_url(
         .and_then(crate::lan::safe_title)
         .unwrap_or_default();
 
-    match classify_entry_url(url) {
-        EntryKind::DirectMp4 => {
+    match classify_media_url(url) {
+        Some(kind @ (MediaKind::Mp4 | MediaKind::Webm)) => {
             return Ok(resolve_result(
-                ResolveOutcome::Single(make_candidate(
-                    url.to_string(),
-                    MediaKind::Mp4,
-                    None,
-                    page_url_ref,
-                )),
+                ResolveOutcome::Single(make_candidate(url.to_string(), kind, None, page_url_ref)),
                 None,
             ));
         }
-        EntryKind::M3u8 => {
+        Some(MediaKind::Hls) => {
             let (status, body) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
             if is_auth_required(status) {
                 return Ok(resolve_result(
@@ -52,7 +46,7 @@ pub(crate) async fn resolve_url(
             let result = candidates_from_m3u8_body(&body, url, page_url_ref)?;
             return Ok(resolve_result(map_media_result(result), None));
         }
-        EntryKind::WebPage => {}
+        _ => {}
     }
 
     let (status, html) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
@@ -86,9 +80,9 @@ pub(crate) async fn resolve_url(
 
     let candidates: Vec<_> = media_urls
         .into_iter()
-        .map(|media_url| {
-            let kind = media_kind_from_url(&media_url);
-            make_candidate(media_url, kind, None, page_url_ref)
+        .filter_map(|media_url| {
+            let kind = classify_media_url(&media_url)?;
+            Some(make_candidate(media_url, kind, None, page_url_ref))
         })
         .collect();
 
@@ -106,7 +100,7 @@ pub(crate) async fn resolve_url(
 }
 
 pub(crate) fn source_is_web_page(url: &str) -> bool {
-    classify_entry_url(url) == EntryKind::WebPage
+    classify_media_url(url).is_none()
 }
 
 pub(crate) async fn resolve_media_url(
@@ -114,7 +108,7 @@ pub(crate) async fn resolve_media_url(
     url: &str,
     opts: &ResolveOptions,
 ) -> Result<String, EngineError> {
-    if classify_entry_url(url) != EntryKind::WebPage {
+    if !source_is_web_page(url) {
         return Ok(url.to_string());
     }
 
@@ -134,7 +128,7 @@ pub(crate) async fn resolve_qualities(
     media_url: &str,
     opts: ResolveOptions,
 ) -> Result<Vec<Quality>, EngineError> {
-    if classify_entry_url(media_url) != EntryKind::M3u8 {
+    if !is_hls_url(media_url) {
         return Err(EngineError::InvalidArg("not an m3u8 URL".into()));
     }
 
@@ -182,12 +176,8 @@ fn map_media_result(result: ResolveMediaResult) -> ResolveOutcome {
     }
 }
 
-fn media_kind_from_url(url: &str) -> MediaKind {
-    if url.to_ascii_lowercase().contains(".m3u8") {
-        MediaKind::Hls
-    } else {
-        MediaKind::Mp4
-    }
+pub(crate) fn is_hls_url(url: &str) -> bool {
+    classify_media_url(url) == Some(MediaKind::Hls)
 }
 
 #[cfg(test)]

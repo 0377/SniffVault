@@ -170,6 +170,10 @@ cd app && flutter test integration_test/deep_link_test.dart -d macos
 3. **嗅探补全** — 点「嗅探补全」→ 跳转内置浏览（经 `batchSniffParentIdProvider` 传递父任务 ID，**不**写入 URL query）→ 按集序串行加载播放页、嗅探候选并写回 `resolved_media_url` → 自动继续下载
 4. **片库播放** — 下载完成后在片库播放已缓存分集
 
+批量补全会自动切换播放页，每集等待约 15 秒。若网页要求点击播放，请在切到该集后点击播放器。超时未找到候选的分集会保留「待嗅探」，其余分集继续处理，之后可以再次点击「嗅探补全」。
+
+批量补全期间暂停手动导航。播放页跳转到其他地址或候选被拒绝时，该集保留「待嗅探」。取消会停止后续补全，已入队的下载继续执行。解析和嗅探按 HTTP(S) 地址的路径后缀识别 MP4、WebM 和 HLS，保留查询参数。WebM 直接保存为 .webm 文件，Flutter 与 Rust 需一起重新构建。
+
 单集也可在浏览中手动打开播放页、从嗅探候选入队（现有流程）。Android TV 无内置浏览，待嗅探任务需在手机/电脑上补全。
 
 规格见 `docs/superpowers/specs/2026-09-08-player-page-resolve-design.md`。

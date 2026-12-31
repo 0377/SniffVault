@@ -1,14 +1,17 @@
 use crate::types::MediaKind;
 
 pub(crate) fn classify_media_url(url: &str) -> Option<MediaKind> {
-    let lower = url.to_ascii_lowercase();
-    if lower.contains(".m3u8") || lower.contains("mpegurl") {
-        return Some(MediaKind::Hls);
+    let parsed = url::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
     }
-    if lower.contains(".mp4") || lower.contains(".webm") || lower.contains("video/") {
-        return Some(MediaKind::Mp4);
+    let (_, extension) = parsed.path().rsplit_once('.')?;
+    match extension.to_ascii_lowercase().as_str() {
+        "m3u8" => Some(MediaKind::Hls),
+        "mp4" => Some(MediaKind::Mp4),
+        "webm" => Some(MediaKind::Webm),
+        _ => None,
     }
-    None
 }
 
 #[cfg(test)]

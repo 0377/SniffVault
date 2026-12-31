@@ -2,37 +2,28 @@ const sniffChannelName = 'SniffChannel';
 
 /// Mirrors engine `scan_media_urls` / injected JS `scanMediaUrls` for unit tests.
 List<String> scanMediaUrls(String text, String pageOrigin) {
-  final absRe = RegExp(r'''https?://[^\s"'<>]+\.(?:m3u8|mp4)''');
-  final relRe = RegExp(r'''["']([^"']+\.(?:m3u8|mp4))["']''');
-
-  final seen = <String>{};
-  final urls = <String>[];
-
-  for (final match in absRe.allMatches(text)) {
-    final url = match.group(0)!;
-    if (seen.add(url)) {
-      urls.add(url);
-    }
-  }
-
+  final links = RegExp(
+    r'''["']([^\s"'<>]+\.(?:m3u8|mp4|webm)(?:[?#][^\s"'<>]*)?)["']|https?://[^\s"'<>]+''',
+    caseSensitive: false,
+  );
+  final media = RegExp(r'\.(?:m3u8|mp4|webm)$', caseSensitive: false);
+  final urls = <String>{};
   final base = Uri.tryParse(pageOrigin);
-  if (base == null) {
-    return urls;
-  }
-
-  for (final match in relRe.allMatches(text)) {
-    final path = match.group(1)!;
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      continue;
-    }
-    final url = base.resolve(path).toString();
-    if (seen.add(url)) {
-      urls.add(url);
+  if (base == null) return [];
+  for (final match in links.allMatches(text)) {
+    final ref = Uri.tryParse((match[1] ?? match[0]!).replaceAll('&amp;', '&'));
+    if (ref == null) continue;
+    final uri = base.resolveUri(ref);
+    if ((uri.scheme == 'http' || uri.scheme == 'https') &&
+        media.hasMatch(uri.path)) {
+      urls.add(uri.toString());
     }
   }
-
-  return urls;
+  return urls.toList();
 }
+
+String sniffScriptForNavigation(int navigationId) =>
+    '(function(navigationId){$sniffScript})($navigationId);';
 
 const sniffScript = r'''
 (function() {
@@ -55,17 +46,12 @@ const sniffScript = r'''
       }
     };
     try {
-      const absRe = /https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)/g;
+      const links = /["']([^\s"'<>]+\.(?:m3u8|mp4|webm)(?:[?#][^\s"'<>]*)?)["']|https?:\/\/[^\s"'<>]+/gi;
       let m;
-      while ((m = absRe.exec(text)) !== null) {
-        add(m[0]);
-      }
-      const relRe = /["']([^"']+\.(?:m3u8|mp4))["']/g;
-      while ((m = relRe.exec(text)) !== null) {
-        const path = m[1];
-        if (path.startsWith('http://') || path.startsWith('https://')) continue;
+      while ((m = links.exec(text)) !== null) {
         try {
-          add(new URL(path, origin).href);
+          const url = new URL((m[1] || m[0]).replace(/&amp;/g, '&'), origin);
+          if (/\.(?:m3u8|mp4|webm)$/i.test(url.pathname)) add(url.href);
         } catch (e) {}
       }
     } catch (e) {}
@@ -160,7 +146,11 @@ const sniffScript = r'''
         const url = new URL(raw, pageOrigin());
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
         if (element && lastSource.get(element) === url.href) return;
-        SniffChannel.postMessage(JSON.stringify({url: url.href, mime: mime || '', is_main_frame: false}));
+        SniffChannel.postMessage(JSON.stringify({
+          url: url.href, mime: mime || '', is_main_frame: false, element: !!element,
+          navigation: typeof navigationId === 'number' ? navigationId : null,
+          page: window.location.href
+        }));
         if (element) lastSource.set(element, url.href);
       } catch (e) {}
     };

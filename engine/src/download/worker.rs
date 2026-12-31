@@ -3,12 +3,12 @@ use crate::download::ffmpeg::FfmpegLocator;
 use crate::download::hls::{download_hls_to_mp4, HlsContext, HlsDownloadState};
 use crate::download::http::HttpClient;
 use crate::download::mp4::{download_mp4_reporting, mp4_part_path, Mp4Context};
-use crate::download::paths::output_filename;
+use crate::download::paths::{output_filename, output_filename_for};
 use crate::download::scheduler::Scheduler;
 use crate::error::EngineError;
 use crate::ingest;
 use crate::library::LibraryStore;
-use crate::resolve::resolve_media_url;
+use crate::resolve::{is_hls_url, resolve_media_url};
 use crate::tasks::TaskStore;
 use crate::types::{
     DownloadLogEntry, DownloadTask, ResolveOptions, TaskEvent, TaskEventKind, TaskStatus,
@@ -456,15 +456,9 @@ async fn run_one_task(
         Err(e) => return TaskRunOutcome::Failed(e),
     };
 
-    let output_path = config.media_dir.join(output_filename(task));
     let temp_dir = config.media_dir.join(".dl").join(&task.id);
     if let Err(e) = std::fs::create_dir_all(&temp_dir) {
         return TaskRunOutcome::Failed(EngineError::from(e));
-    }
-    if let Some(parent) = output_path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            return TaskRunOutcome::Failed(EngineError::from(e));
-        }
     }
 
     let download_referer = task
@@ -531,6 +525,7 @@ async fn run_one_task(
         format!("媒体地址：{}", sanitize_url_for_log(&media_url)),
     );
 
+    let output_path = config.media_dir.join(output_filename_for(task, &media_url));
     let download_result = if is_hls_url(&media_url) {
         let ffmpeg = match config.ffmpeg.resolve() {
             Ok(p) => p,
@@ -589,7 +584,7 @@ async fn run_one_task(
         .await
         .map(|p| (p, 0u64))
     } else {
-        emit_download_log(config.as_ref(), &task.id, "MP4：开始下载…");
+        emit_download_log(config.as_ref(), &task.id, "直链：开始下载…");
         let ctx = Mp4Context {
             http: &http,
             temp_dir: &temp_dir,
@@ -780,9 +775,16 @@ async fn persist_download_checkpoint(
         return Ok(());
     }
 
-    if !is_hls_url(&task.source_url) {
+    // Static page resolution can change the container after the task was scheduled.
+    let current = store.get(&task.id)?;
+    if !is_hls_url(
+        current
+            .resolved_media_url
+            .as_deref()
+            .unwrap_or(&current.source_url),
+    ) {
         let temp_dir = config.media_dir.join(".dl").join(&task.id);
-        let output_path = config.media_dir.join(output_filename(task));
+        let output_path = config.media_dir.join(output_filename(&current));
         let part = mp4_part_path(&temp_dir, &output_path);
         let (checkpoint_part, bytes_done) = if part.is_file() {
             (part.clone(), std::fs::metadata(&part)?.len())
@@ -839,11 +841,6 @@ fn is_disk_full(err: &EngineError) -> bool {
     }
 }
 
-fn is_hls_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.contains(".m3u8") || lower.ends_with("m3u8")
-}
-
 fn looks_like_html(bytes: &[u8]) -> bool {
     bytes
         .iter()
@@ -867,6 +864,19 @@ fn validate_download_output(path: &Path, is_hls: bool) -> Result<(), EngineError
 
     if looks_like_html(&head) {
         return Err(EngineError::Message("invalid_media".into()));
+    }
+    if path.extension().is_some_and(|ext| ext == "webm") {
+        // EBML signature, WebM DocType and a Segment, in that order.
+        let valid = head.starts_with(b"\x1a\x45\xdf\xa3")
+            && head
+                .windows(7)
+                .position(|w| w == b"\x42\x82\x84webm")
+                .is_some_and(|i| head[i + 7..].windows(4).any(|w| w == b"\x18\x53\x80\x67"));
+        return if valid {
+            Ok(())
+        } else {
+            Err(EngineError::Message("invalid_media".into()))
+        };
     }
     if is_hls {
         if !output_contains_ftyp(&head) {
@@ -949,6 +959,19 @@ mod tests {
             classify_error(cancelled),
             TaskRunOutcome::Cancelled
         ));
+    }
+
+    #[test]
+    fn signed_media_webm_requires_webm_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.webm");
+        let mut data = b"\x1a\x45\xdf\xa3\x87\x42\x82\x84webm\x18\x53\x80\x67".to_vec();
+        data.resize(65536, 0);
+        std::fs::write(&path, &data).unwrap();
+        validate_download_output(&path, false).unwrap();
+        data[8..12].copy_from_slice(b"ftyp");
+        std::fs::write(&path, &data).unwrap();
+        assert!(validate_download_output(&path, false).is_err());
     }
 
     #[test]

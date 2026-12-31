@@ -3,7 +3,7 @@ import '../../../ui/app_theme.dart';
 import '../../../ui/storage.dart';
 import '../../../providers/tasks_provider.dart';
 import '../../library/widgets/poster_thumbnail.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_sniffing/engine/models/download_task.dart';
 import 'package:video_sniffing/engine/models/task_error.dart';
 import 'package:video_sniffing/engine/models/task_status.dart';

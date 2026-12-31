@@ -23,7 +23,7 @@
 - **`needs_sniff` 失败**：`retry_task` 拒绝；UI 无「修改 URL 重试」菜单
 - **改 URL 时保留** `cookie_header` / `referer` / `poster_url`
 - **Android TV**：隐藏 `settings_pick_media_dir`；不调用 `file_picker`；helper 仅用 TV 文案（不提选择器）
-- **依赖**：`file_picker: ^8.0.0`（或 `flutter pub add file_picker` 解析到的兼容版本）；**不** 引入 `file_selector`
+- **依赖**：`file_picker: ^13.4.0`，不引入 `file_selector`
 - **验证命令**（仓库根目录）：`cargo fmt --check`、`cargo test --manifest-path engine/Cargo.toml`、`cargo clippy --manifest-path engine/Cargo.toml --all-targets --all-features -- -D warnings`；`cd app && flutter test`；`cd app && flutter test integration_test/library_settings_retry_test.dart -d macos`
 - **`docs/` 在 `.gitignore`**：提交文档用 `git add -f docs/...`
 - **提交信息中文**
@@ -745,17 +745,12 @@ String? mediaDirNameFromPickerResult(String? pickedPath) {
 
 ```dart
 // app/lib/features/settings/media_directory_picker.dart
-import 'package:file_picker/file_picker.dart';
-
 abstract class MediaDirectoryPicker {
   Future<String?> pickDirectoryPath();
 }
-
-class FilePickerMediaDirectoryPicker implements MediaDirectoryPicker {
-  @override
-  Future<String?> pickDirectoryPath() => FilePicker.platform.getDirectoryPath();
-}
 ```
+
+`FilePickerMediaDirectoryPicker` 使用 `FilePicker.pickDirectory()`。先测试文件 URI、Android 外部存储树 URI、根目录、未知文档标识、取消与平台异常，再将可识别路径交给现有的 `mediaDirNameFromPickerResult` 校验。
 
 - [ ] **Step 4: 添加依赖**
 

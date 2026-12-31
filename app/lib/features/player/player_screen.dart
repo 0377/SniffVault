@@ -6,7 +6,7 @@ import '../library/media_text.dart';
 import '../library/widgets/poster_thumbnail.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_sniffing/engine/models/library_episode.dart';
