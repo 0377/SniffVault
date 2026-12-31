@@ -8,7 +8,7 @@ pub(crate) async fn fetch_playlist_or_page(
     http: &HttpClient,
     url: &str,
     opts: &ResolveOptions,
-) -> Result<(StatusCode, String), EngineError> {
+) -> Result<(StatusCode, String, String), EngineError> {
     let page_opts = PageFetchOptions {
         cookies: opts.cookies.clone(),
         referer: opts

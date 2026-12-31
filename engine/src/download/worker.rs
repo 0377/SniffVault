@@ -222,6 +222,7 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                     }
                 }
                 DownloadCommand::Cancel { task_id } => {
+                    pending_resumes.lock().await.remove(&task_id);
                     if let Some(token) = task_cancels.lock().await.remove(&task_id) {
                         token.cancel();
                     }
@@ -241,6 +242,7 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
                 }
                 DownloadCommand::Stop { ack } => {
                     stopping = true;
+                    pending_resumes.lock().await.clear();
                     shutdown_ack = Some(ack);
                     let tasks_path = config.data_dir.join("tasks.db");
                     if let Ok(store) = TaskStore::open(&tasks_path) {
@@ -267,7 +269,11 @@ pub async fn run_worker(config: WorkerConfig, cmd_rx: mpsc::Receiver<DownloadCom
             }
         }
 
-        if stopping && active.load(Ordering::SeqCst) == 0 {
+        if stopping {
+            if active.load(Ordering::SeqCst) != 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
             if let Some(ack) = shutdown_ack.take() {
                 let _ = ack.send(());
             }
@@ -495,6 +501,7 @@ async fn run_one_task(
                 }
                 url
             }
+            Err(_) if cancel.is_cancelled() => return TaskRunOutcome::Cancelled,
             Err(_) => {
                 if let Err(e) = worker_set_task_status(
                     &tasks,

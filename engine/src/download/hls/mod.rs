@@ -3,14 +3,12 @@ pub(crate) mod playlist;
 pub(crate) mod segments;
 
 use crate::download::checkpoint::{
-    hls_encryption_from_playlist, persist_hls_snapshot, Checkpoint, CheckpointBody, HlsEncryption,
+    hls_encryption_from_playlist, prepare_hls_snapshot, Checkpoint, CheckpointBody, HlsEncryption,
 };
 #[cfg(test)]
 use crate::download::ffmpeg::{BundledFfmpegLocator, FfmpegLocator};
 use crate::download::hls::merge::merge_segments_to_mp4;
-use crate::download::hls::playlist::{
-    parse_media_playlist, select_media_playlist_url, MediaPlaylist,
-};
+use crate::download::hls::playlist::{parse_media_playlist, select_media_playlist_url};
 use crate::download::hls::segments::{download_segments, SegmentDownloadContext};
 use crate::download::http::HttpClient;
 use crate::error::EngineError;
@@ -64,23 +62,6 @@ pub(crate) struct HlsContext<'a> {
     pub(crate) on_stage_log: Option<HlsStageLogCallback>,
 }
 
-async fn resolve_media_playlist(
-    http: &HttpClient,
-    source_url: &str,
-    quality_label: Option<&str>,
-) -> Result<(String, MediaPlaylist), EngineError> {
-    let body = http.get_text(source_url).await?;
-    if is_master_playlist(&body) {
-        let media_url = select_media_playlist_url(&body, source_url, quality_label)?;
-        let media_body = http.get_text(&media_url).await?;
-        let playlist = parse_media_playlist(&media_body, &media_url)?;
-        Ok((media_url, playlist))
-    } else {
-        let playlist = parse_media_playlist(&body, source_url)?;
-        Ok((source_url.to_string(), playlist))
-    }
-}
-
 pub(crate) async fn download_hls_to_mp4(
     ctx: &HlsContext<'_>,
     source_url: &str,
@@ -90,80 +71,68 @@ pub(crate) async fn download_hls_to_mp4(
     progress: Option<Arc<Mutex<HlsDownloadState>>>,
 ) -> Result<PathBuf, EngineError> {
     std::fs::create_dir_all(ctx.temp_dir)?;
-    let temp_dir_str = ctx.temp_dir.to_string_lossy().into_owned();
-    let from_master = {
-        let body = ctx.http.get_text(source_url).await?;
-        is_master_playlist(&body)
+    let (entry, mut variant_url, mut done) = match checkpoint.map(|cp| cp.body) {
+        Some(CheckpointBody::Hls {
+            temp_dir,
+            media_playlist_url,
+            variant_url,
+            segments_done,
+            ..
+        }) if Path::new(&temp_dir) == ctx.temp_dir => {
+            (media_playlist_url, variant_url, segments_done)
+        }
+        _ => (source_url.to_owned(), None, Vec::new()),
     };
 
-    let (media_playlist_url, playlist, skip_indices, existing_paths, _variant_url) =
-        match checkpoint.and_then(|cp| match cp.body {
-            CheckpointBody::Hls {
-                temp_dir,
-                media_playlist_url,
-                variant_url,
-                segments_done,
-                segment_paths,
-                encryption,
-                ..
-            } if Path::new(&temp_dir) == ctx.temp_dir => Some((
-                media_playlist_url,
-                variant_url,
-                segments_done,
-                segment_paths
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .collect::<Vec<_>>(),
-                encryption,
-            )),
-            _ => None,
-        }) {
-            Some((media_url, variant_url, done, paths, encryption)) => {
-                let body = ctx.http.get_text(&media_url).await?;
-                let playlist = parse_media_playlist(&body, &media_url)?;
-                let _ = persist_hls_snapshot(ctx.temp_dir, &media_url, &body);
-                let encryption = encryption.or_else(|| hls_encryption_from_playlist(&playlist));
-                if let Some(state) = &progress {
-                    let mut s = state.lock().await;
-                    s.temp_dir = temp_dir_str.clone();
-                    s.media_playlist_url = media_url.clone();
-                    s.variant_url = variant_url.clone();
-                    s.segments_done = done.clone();
-                    s.segment_paths = paths
-                        .iter()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
-                    s.encryption = encryption.clone();
-                }
-                (media_url, playlist, done, paths, variant_url)
-            }
-            None => {
-                let (media_url, playlist) =
-                    resolve_media_playlist(ctx.http, source_url, quality_label).await?;
-                let body = ctx.http.get_text(&media_url).await?;
-                let _ = persist_hls_snapshot(ctx.temp_dir, &media_url, &body);
-                let variant_url = if from_master {
-                    Some(source_url.to_string())
-                } else {
-                    None
-                };
-                let encryption = hls_encryption_from_playlist(&playlist);
-                if let Some(state) = &progress {
-                    let mut s = state.lock().await;
-                    s.temp_dir = temp_dir_str.clone();
-                    s.media_playlist_url = media_url.clone();
-                    s.variant_url = variant_url.clone();
-                    s.segments_done.clear();
-                    s.segment_paths.clear();
-                    s.encryption = encryption.clone();
-                }
-                (media_url, playlist, Vec::new(), Vec::new(), variant_url)
-            }
-        };
-
+    // Parse and persist the same response. Relative references belong to the
+    // final URL of each playlist, including after CDN redirects.
+    let (mut media_playlist_url, mut body) = ctx.http.get_playlist(&entry).await?;
+    if is_master_playlist(&body) {
+        let selected = select_media_playlist_url(&body, &media_playlist_url, quality_label)?;
+        variant_url = Some(entry);
+        (media_playlist_url, body) = ctx.http.get_playlist(&selected).await?;
+    }
+    let playlist = parse_media_playlist(&body, &media_playlist_url)?;
     let total_segments = playlist.segments.len() as u64;
+    prepare_hls_snapshot(
+        ctx.temp_dir,
+        &media_playlist_url,
+        &body,
+        &playlist,
+        &mut done,
+    )?;
+
+    // Recover only nonempty files in this task's directory. Never append
+    // checkpoint paths directly to the concat list.
+    done.sort_unstable();
+    done.dedup();
+    done.retain(|&i| {
+        u64::from(i) < total_segments
+            && ctx
+                .temp_dir
+                .join(format!("seg{i:04}.ts"))
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0)
+    });
+    if let Some(state) = &progress {
+        let mut s = state.lock().await;
+        s.temp_dir = ctx.temp_dir.to_string_lossy().into_owned();
+        s.media_playlist_url = media_playlist_url.clone();
+        s.variant_url = variant_url;
+        s.segment_paths = done
+            .iter()
+            .map(|i| {
+                ctx.temp_dir
+                    .join(format!("seg{i:04}.ts"))
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        s.segments_done = done.clone();
+        s.encryption = hls_encryption_from_playlist(&playlist);
+    }
     if let Some(on_progress) = &ctx.on_segment_progress {
-        on_progress(skip_indices.len() as u64, total_segments);
+        on_progress(done.len() as u64, total_segments);
     }
 
     let segment_paths = download_segments(
@@ -172,8 +141,7 @@ pub(crate) async fn download_hls_to_mp4(
         &media_playlist_url,
         SegmentDownloadContext {
             temp_dir: ctx.temp_dir,
-            skip_indices: &skip_indices,
-            existing_paths: &existing_paths,
+            skip_indices: &done,
             progress: progress.clone(),
             on_segment_progress: ctx.on_segment_progress.clone(),
             total_segments,

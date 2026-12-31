@@ -5,6 +5,104 @@ use tempfile::tempdir;
 use video_sniffing_engine::test_api::{download_mp4_with_new_client, Checkpoint, CheckpointBody};
 
 #[tokio::test]
+async fn recovery_direct_get_works_without_head_and_checks_ranges() {
+    use axum::{
+        http::{header, HeaderMap, StatusCode},
+        routing::get,
+        Router,
+    };
+    use tokio::net::TcpListener;
+    let server = Router::new()
+        .route(
+            "/get-only",
+            get(|| async { "abcdef" }).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+        )
+        .route(
+            "/ignored",
+            get(|| async { ([(header::ACCEPT_RANGES, "bytes")], "abcdef") }),
+        )
+        .route(
+            "/stale",
+            get(|h: HeaderMap| async move {
+                if h.contains_key(header::RANGE) {
+                    (StatusCode::RANGE_NOT_SATISFIABLE, "")
+                } else {
+                    (StatusCode::OK, "abcdef")
+                }
+            }),
+        )
+        .route(
+            "/wrong",
+            get(|h: HeaderMap| async move {
+                if h.contains_key(header::RANGE) {
+                    (
+                        StatusCode::PARTIAL_CONTENT,
+                        [(header::CONTENT_RANGE, "bytes 0-2/6")],
+                        "abc",
+                    )
+                } else {
+                    (StatusCode::OK, [(header::ACCEPT_RANGES, "bytes")], "abcdef")
+                }
+            }),
+        )
+        .route(
+            "/resume",
+            get(|h: HeaderMap| async move {
+                if h.get(header::RANGE).is_some_and(|v| v == "bytes=3-") {
+                    (
+                        StatusCode::PARTIAL_CONTENT,
+                        [(header::CONTENT_RANGE, "bytes 3-5/6")],
+                        "def",
+                    )
+                } else {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        [(header::ACCEPT_RANGES, "bytes")],
+                        "",
+                    )
+                }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, server).await.unwrap();
+    });
+    for case in ["get-only", "ignored", "stale", "resume", "wrong"] {
+        let dir = tempdir().unwrap();
+        let part = dir.path().join("file.mp4.part");
+        let output = dir.path().join("file.mp4");
+        let checkpoint = (case != "get-only").then(|| {
+            std::fs::write(&part, b"abc").unwrap();
+            Checkpoint {
+                version: 1,
+                body: CheckpointBody::Mp4 {
+                    temp_dir: dir.path().to_string_lossy().into(),
+                    part_path: part.to_string_lossy().into(),
+                    bytes_done: 3,
+                },
+            }
+        });
+        let result = download_mp4_with_new_client(
+            &format!("http://{addr}/{case}"),
+            dir.path(),
+            &output,
+            checkpoint,
+        )
+        .await;
+        if case == "wrong" {
+            assert!(result.is_err());
+            assert!(!output.exists());
+            assert_eq!(std::fs::read(part).unwrap(), b"abc");
+        } else {
+            assert_eq!(result.unwrap_or_else(|err| panic!("{case}: {err}")).1, 6);
+            assert_eq!(std::fs::read(output).unwrap(), b"abcdef");
+        }
+    }
+    handle.abort();
+}
+
+#[tokio::test]
 async fn mp4_download_completes() {
     let dir = tempdir().unwrap();
     let temp = dir.path().join(".dl/task-1");

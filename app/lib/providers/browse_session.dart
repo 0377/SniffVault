@@ -28,11 +28,16 @@ final browseSessionProvider = ChangeNotifierProvider<BrowseSession>((ref) {
 });
 
 class BrowseSession extends ChangeNotifier {
-  BrowseSession({required this.repo, required this.cookies});
+  BrowseSession({
+    required this.repo,
+    required this.cookies,
+    this.sniffDelay = sniffDebounce,
+  });
 
   static const sniffDebounce = Duration(milliseconds: 300);
 
   final EngineRepository repo;
+  final Duration sniffDelay;
   final CookieExporter cookies;
   final SniffAccumulator _accumulator = SniffAccumulator();
   Timer? _sniffDebounce;
@@ -53,8 +58,7 @@ class BrowseSession extends ChangeNotifier {
       return;
     }
     pendingLoadUrl = parsed;
-    currentUrl = parsed;
-    notifyListeners();
+    onTopLevelNavigation(parsed);
   }
 
   void onTopLevelNavigation(Uri url) {
@@ -70,30 +74,34 @@ class BrowseSession extends ChangeNotifier {
   }
 
   void onHookEvent(SniffEvent event) {
+    if (event.pageUrl != null && Uri.tryParse(event.pageUrl!) != currentUrl) {
+      return;
+    }
     _accumulator.add(event);
-    _sniffDebounce?.cancel();
-    _sniffDebounce = Timer(sniffDebounce, _refreshCandidates);
-    notifyListeners();
+    // A steady stream of requests must not postpone candidate publication.
+    _sniffDebounce ??= Timer(sniffDelay, _refreshCandidates);
   }
 
   Future<void> refreshAuth() async {
+    final navigation = navigationId;
     final url = currentUrl;
     if (url == null) {
       return;
     }
     final cookieHeader = await cookies.cookieHeaderFor(url);
-    if (currentUrl != url) return;
+    if (currentUrl != url || navigationId != navigation) return;
     auth = DownloadAuth(cookies: cookieHeader, referer: url.toString());
     notifyListeners();
   }
 
   Future<void> resolveThisPage() async {
+    final navigation = navigationId;
     final url = currentUrl;
     if (url == null) {
       return;
     }
     await refreshAuth();
-    if (currentUrl != url) return;
+    if (currentUrl != url || navigationId != navigation) return;
     final result = await repo.resolveUrl(
       url.toString(),
       opts: ResolveOptions(
@@ -102,21 +110,37 @@ class BrowseSession extends ChangeNotifier {
         pageUrl: auth?.referer,
       ),
     );
-    if (currentUrl != url) return;
+    if (currentUrl != url || navigationId != navigation) return;
     outcome = result;
     notifyListeners();
   }
 
   void _refreshCandidates() {
-    candidates = repo.sniffUrls(
+    _sniffDebounce = null;
+    final next = repo.sniffUrls(
       _accumulator.events,
       pageUrl: currentUrl?.toString(),
     );
+    // Rust creates new candidate IDs on every scan. Compare displayed sources.
+    if (next.length == candidates.length &&
+        next.indexed.every((entry) {
+          final (i, c) = entry;
+          final old = candidates[i];
+          return c.url == old.url &&
+              c.kind == old.kind &&
+              c.quality == old.quality &&
+              c.title == old.title &&
+              c.pageUrl == old.pageUrl;
+        })) {
+      return;
+    }
+    candidates = next;
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _navigationId++;
     _sniffDebounce?.cancel();
     super.dispose();
   }

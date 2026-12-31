@@ -29,7 +29,8 @@ pub(crate) struct HttpClient {
 impl HttpClient {
     pub fn new(user_agent: Option<&str>) -> Result<Self, EngineError> {
         let mut builder = Client::builder()
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none());
         if let Some(ua) = user_agent {
             builder = builder.user_agent(ua);
@@ -52,6 +53,17 @@ impl HttpClient {
         self.cookies = cookies;
         self.referer = referer;
         self
+    }
+
+    pub(crate) async fn interruptible<T>(
+        &self,
+        operation: impl std::future::Future<Output = reqwest::Result<T>>,
+    ) -> Result<T, EngineError> {
+        tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => Err(EngineError::Message("download cancelled".into())),
+            result = operation => Ok(result?),
+        }
     }
 
     // All requests here are GET/HEAD. Rebuild each hop so credentials cannot
@@ -92,7 +104,7 @@ impl HttpClient {
                     request = request.header(reqwest::header::REFERER, value);
                 }
             }
-            let response = request.send().await?;
+            let response = self.interruptible(request.send()).await?;
             if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
                 return Ok(response);
             }
@@ -116,18 +128,40 @@ impl HttpClient {
             .await
     }
 
-    pub async fn get_text(&self, url: &str) -> Result<String, EngineError> {
+    async fn read_document(&self, mut response: Response) -> Result<String, EngineError> {
+        let mut body = Vec::new();
+        while let Some(chunk) = self.interruptible(response.chunk()).await? {
+            if chunk.len() > MAX_PAGE_BYTES - body.len() {
+                return Err(EngineError::InvalidArg(
+                    "page body exceeds 8MB limit".into(),
+                ));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        String::from_utf8(body)
+            .map_err(|_| EngineError::InvalidArg("page body is not valid utf-8".into()))
+    }
+
+    pub(crate) async fn get_playlist(&self, url: &str) -> Result<(String, String), EngineError> {
         let response = self
             .execute_with_retry(|| self.send_media(self.client.get(url)))
             .await?;
-        Ok(response.text().await?)
+        Ok((
+            response.url().to_string(),
+            self.read_document(response).await?,
+        ))
+    }
+
+    #[cfg(test)]
+    async fn get_text(&self, url: &str) -> Result<String, EngineError> {
+        Ok(self.get_playlist(url).await?.1)
     }
 
     pub async fn get_page_text(
         &self,
         url: &str,
         opts: &PageFetchOptions,
-    ) -> Result<(StatusCode, String), EngineError> {
+    ) -> Result<(StatusCode, String, String), EngineError> {
         let mut attempts = 0u32;
         loop {
             if self.cancel.is_cancelled() {
@@ -152,16 +186,8 @@ impl HttpClient {
                         tokio::time::sleep(RETRY_DELAY).await;
                         continue;
                     }
-                    let bytes = response.bytes().await?;
-                    if bytes.len() > MAX_PAGE_BYTES {
-                        return Err(EngineError::InvalidArg(
-                            "page body exceeds 8MB limit".into(),
-                        ));
-                    }
-                    let text = String::from_utf8(bytes.to_vec()).map_err(|_| {
-                        EngineError::InvalidArg("page body is not valid utf-8".into())
-                    })?;
-                    return Ok((status, text));
+                    let final_url = response.url().to_string();
+                    return Ok((status, self.read_document(response).await?, final_url));
                 }
                 Err(engine_err) => {
                     if is_retryable(&engine_err) {
@@ -182,7 +208,7 @@ impl HttpClient {
         let response = self
             .execute_with_retry(|| self.send_media(self.client.get(url)))
             .await?;
-        Ok(response.bytes().await?.to_vec())
+        Ok(self.interruptible(response.bytes()).await?.to_vec())
     }
 
     pub async fn get_range(
@@ -207,6 +233,7 @@ impl HttpClient {
         Ok(response.bytes().await?.to_vec())
     }
 
+    #[cfg(test)]
     pub async fn head_size_and_ranges(
         &self,
         url: &str,
@@ -228,8 +255,14 @@ impl HttpClient {
     }
 
     pub(crate) async fn get_stream(&self, url: &str) -> Result<Response, EngineError> {
-        self.execute_with_retry(|| self.send_media(self.client.get(url)))
-            .await
+        self.execute_with_retry(|| {
+            self.send_media(
+                self.client
+                    .get(url)
+                    .header(reqwest::header::ACCEPT_ENCODING, "identity"),
+            )
+        })
+        .await
     }
 
     pub(crate) async fn get_stream_range(
@@ -242,6 +275,7 @@ impl HttpClient {
             self.send_media(
                 self.client
                     .get(url)
+                    .header(reqwest::header::ACCEPT_ENCODING, "identity")
                     .header(reqwest::header::RANGE, range_value.clone()),
             )
         })
@@ -547,7 +581,7 @@ mod tests {
         let (base_url, _guard) =
             spawn_server(Router::new().route("/gzip", get(gzip_page_handler))).await;
         let client = HttpClient::new(None).unwrap();
-        let (status, body) = client
+        let (status, body, _) = client
             .get_page_text(
                 &format!("{base_url}/gzip"),
                 &PageFetchOptions {
@@ -566,7 +600,7 @@ mod tests {
         let (base_url, _guard) =
             spawn_server(Router::new().route("/auth", get(auth_handler))).await;
         let client = HttpClient::new(None).unwrap();
-        let (status, body) = client
+        let (status, body, _) = client
             .get_page_text(
                 &format!("{base_url}/auth"),
                 &PageFetchOptions {
@@ -585,7 +619,7 @@ mod tests {
         let (base_url, _guard) =
             spawn_server(Router::new().route("/auth", get(auth_handler))).await;
         let client = HttpClient::new(None).unwrap();
-        let (status, _) = client
+        let (status, _, _) = client
             .get_page_text(
                 &format!("{base_url}/auth"),
                 &PageFetchOptions {
@@ -637,6 +671,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recovery_cancel_interrupts_active_page_request() {
+        let ready = Arc::new(tokio::sync::Notify::new());
+        let signal = ready.clone();
+        let (base, _guard) = spawn_server(Router::new().route(
+            "/slow",
+            get(move || async move {
+                signal.notify_one();
+                std::future::pending::<String>().await
+            }),
+        ))
+        .await;
+        let token = CancellationToken::new();
+        let client = HttpClient::new(None)
+            .unwrap()
+            .with_cancellation(token.clone());
+        let request = tokio::spawn(async move {
+            client
+                .get_page_text(
+                    &format!("{base}/slow"),
+                    &PageFetchOptions {
+                        cookies: None,
+                        referer: None,
+                    },
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(3), ready.notified())
+            .await
+            .unwrap();
+        token.cancel();
+        let result = tokio::time::timeout(Duration::from_secs(1), request)
+            .await
+            .expect("cancelled request still waiting")
+            .unwrap();
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+    }
+
+    #[tokio::test]
     async fn get_page_text_rejects_body_over_8mb() {
         let (base_url, _guard) =
             spawn_server(Router::new().route("/huge", get(huge_body_handler))).await;
@@ -659,7 +731,7 @@ mod tests {
         let (base_url, _guard) =
             spawn_server(Router::new().route("/referer", get(referer_handler))).await;
         let client = HttpClient::new(None).unwrap();
-        let (status, body) = client
+        let (status, body, _) = client
             .get_page_text(
                 &format!("{base_url}/referer"),
                 &PageFetchOptions {
@@ -683,7 +755,7 @@ mod tests {
         )
         .await;
         let client = HttpClient::new(None).unwrap();
-        let (status, body) = client
+        let (status, body, _) = client
             .get_page_text(
                 &format!("{base_url}/page-flaky"),
                 &PageFetchOptions {

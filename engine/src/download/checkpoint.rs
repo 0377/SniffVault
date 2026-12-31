@@ -114,6 +114,37 @@ fn scan_hls_segments(temp_dir: &Path) -> Result<Option<HlsSegmentScan>, EngineEr
     Ok(Some((segments_done, segment_paths)))
 }
 
+pub(crate) fn prepare_hls_snapshot(
+    temp_dir: &Path,
+    media_url: &str,
+    body: &str,
+    playlist: &MediaPlaylist,
+    done: &mut Vec<u32>,
+) -> Result<(), EngineError> {
+    let changed = match read_hls_snapshot(temp_dir) {
+        Ok(Some((_, old))) => old != *playlist,
+        Ok(None) => false,
+        Err(_) => true,
+    };
+    if changed {
+        // Invalidate old segments before publishing the new snapshot. A
+        // failed first segment or a restart must not resurrect stale bytes.
+        if let Some((indices, _)) = scan_hls_segments(temp_dir)? {
+            for i in indices {
+                let path = temp_dir.join(format!("seg{i:04}.ts"));
+                match std::fs::remove_file(path) {
+                    Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(err.into())
+                    }
+                    _ => {}
+                }
+            }
+        }
+        done.clear();
+    }
+    persist_hls_snapshot(temp_dir, media_url, body)
+}
+
 fn resolve_hls_media_url(task: &DownloadTask, snapshot_url: Option<String>) -> Option<String> {
     snapshot_url
         .filter(|url| is_hls_url(url))

@@ -93,7 +93,6 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
     _pendingLoadUrl = parsed;
-    session.onTopLevelNavigation(parsed);
     session.applyRouteUrl(raw);
     if (_controller != null) {
       _loadUrl(parsed);
@@ -368,6 +367,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     final uri = _pendingLoadUrl ?? _resolvedSession(watch: false).currentUrl;
     try {
       if (uri != null) {
+        _resolvedSession(watch: false).onTopLevelNavigation(uri);
         await _loadUrl(uri);
       } else {
         await controller.reload();
@@ -413,8 +413,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
       return;
     }
     try {
+      final navigation = session.navigationId;
       await _withLoading(session.resolveThisPage);
-      if (!mounted) {
+      if (!mounted || navigation != session.navigationId) {
         return;
       }
       final outcome = session.outcome;
@@ -440,8 +441,11 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen> {
     }
     try {
       final page = session.currentUrl;
+      final navigation = session.navigationId;
       await _withLoading(session.refreshAuth);
-      if (!mounted || session.currentUrl != page) {
+      if (!mounted ||
+          session.currentUrl != page ||
+          session.navigationId != navigation) {
         return;
       }
       ref.read(browseResolveProvider.notifier).state = BrowseResolveArgs(

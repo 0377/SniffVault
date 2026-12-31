@@ -12,6 +12,7 @@ pub(crate) enum ResolveMediaResult {
 pub(crate) fn candidates_from_m3u8_body(
     body: &str,
     base_url: &str,
+    source_url: &str,
     page_url: Option<&str>,
 ) -> Result<ResolveMediaResult, EngineError> {
     if let Ok(variants) = list_master_variants(body, base_url) {
@@ -33,7 +34,8 @@ pub(crate) fn candidates_from_m3u8_body(
 
     if parse_media_playlist(body, base_url).is_ok() {
         return Ok(ResolveMediaResult::Single(make_candidate(
-            base_url.to_string(),
+            // Keep the refreshable entry URL for a single media playlist.
+            source_url.to_string(),
             MediaKind::Hls,
             None,
             page_url,
@@ -70,8 +72,13 @@ mod tests {
                 .join("tests/fixtures/hls/media.m3u8"),
         )
         .unwrap();
-        let result =
-            candidates_from_m3u8_body(&body, "http://127.0.0.1/hls/media.m3u8", None).unwrap();
+        let result = candidates_from_m3u8_body(
+            &body,
+            "http://127.0.0.1/hls/media.m3u8",
+            "http://127.0.0.1/start.m3u8",
+            None,
+        )
+        .unwrap();
         assert!(matches!(result, ResolveMediaResult::Single(_)));
     }
 }

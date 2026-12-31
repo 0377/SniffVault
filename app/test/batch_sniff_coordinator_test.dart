@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_sniffing/engine/engine_host.dart';
@@ -17,6 +19,15 @@ import 'fakes/fake_engine_repository.dart';
 class _RecordingRepo extends FakeEngineRepository {
   _RecordingRepo({required super.tasks});
   String? rejected;
+  int scans = 0;
+  @override
+  List<ResourceCandidate> sniffUrls(
+    List<SniffEvent> events, {
+    String? pageUrl,
+  }) {
+    scans++;
+    return super.sniffUrls(events, pageUrl: pageUrl);
+  }
 
   final setTaskMediaUrlCalls = <(String taskId, String mediaUrl)>[];
 
@@ -115,6 +126,72 @@ void main() {
   });
 
   test(
+    'idle page is not scanned repeatedly and stalled navigation times out',
+    () async {
+      final repo = batch(3);
+      final session = BrowseSession(
+        repo: repo,
+        cookies: FakeCookieExporter(null),
+        sniffDelay: Duration.zero,
+      );
+      addTearDown(session.dispose);
+      final coordinator = BatchSniffCoordinator.forTest(
+        repo: repo,
+        session: session,
+        ensureDownloads: () {},
+        episodeTimeout: const Duration(milliseconds: 60),
+      );
+      final stalled = Completer<void>();
+      await coordinator
+          .start(
+            parentId: 'p',
+            loadUrl: (uri) async {
+              session.onTopLevelNavigation(uri);
+              if (uri.path == '/ep1') {
+                session.onHookEvent(
+                  const SniffEvent(
+                    url: 'http://x/api',
+                    initiator: SniffInitiator.subResource,
+                  ),
+                );
+              } else if (uri.path == '/ep2') {
+                await stalled.future;
+              } else {
+                session.candidates = [clip(uri.toString())];
+              }
+            },
+          )
+          .timeout(const Duration(seconds: 1));
+      stalled.complete();
+      expect(repo.scans, 1);
+      expect(repo.setTaskMediaUrlCalls, [('ep3', 'http://x/ep3.mp4')]);
+    },
+  );
+
+  test('cancel interrupts a navigation that never returns', () async {
+    final repo = batch(2);
+    final session = BrowseSession(
+      repo: repo,
+      cookies: FakeCookieExporter(null),
+    );
+    addTearDown(session.dispose);
+    final coordinator = BatchSniffCoordinator.forTest(
+      repo: repo,
+      session: session,
+      ensureDownloads: () {},
+    );
+    final stalled = Completer<void>();
+    final run = coordinator.start(
+      parentId: 'p',
+      loadUrl: (uri) => stalled.future,
+    );
+    coordinator.cancel();
+    await run.timeout(const Duration(seconds: 1));
+    stalled.complete();
+    expect(repo.setTaskMediaUrlCalls, isEmpty);
+  });
+
+  test(
     'skip changed page, stale candidates, timeout and rejection, then resume',
     () async {
       final repo = batch(5)..rejected = 'ep4';
@@ -130,8 +207,6 @@ void main() {
         ensureDownloads: () {
           starts++;
         },
-        debounce: Duration.zero,
-        pollInterval: const Duration(milliseconds: 1),
         episodeTimeout: const Duration(milliseconds: 50),
       );
       var done = false;
@@ -233,8 +308,6 @@ void main() {
         repo: repo,
         session: session,
         ensureDownloads: downloads.ensureDownloads,
-        debounce: Duration.zero,
-        pollInterval: Duration.zero,
         episodeTimeout: const Duration(seconds: 1),
       );
 
@@ -302,8 +375,6 @@ void main() {
           coordinator.cancel();
         }
       },
-      debounce: Duration.zero,
-      pollInterval: Duration.zero,
       episodeTimeout: const Duration(seconds: 1),
     );
     final loadedUrls = <String>[];
@@ -364,8 +435,6 @@ void main() {
       repo: repo,
       session: session,
       ensureDownloads: downloads.ensureDownloads,
-      debounce: Duration.zero,
-      pollInterval: Duration.zero,
       episodeTimeout: const Duration(seconds: 1),
     );
     var onCompleteCalls = 0;
@@ -423,8 +492,6 @@ void main() {
       repo: repo,
       session: session,
       ensureDownloads: downloads.ensureDownloads,
-      debounce: Duration.zero,
-      pollInterval: Duration.zero,
       episodeTimeout: const Duration(seconds: 1),
     );
 

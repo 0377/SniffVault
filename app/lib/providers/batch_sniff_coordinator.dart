@@ -44,8 +44,6 @@ class BatchSniffCoordinator {
     required this._repo,
     required this._session,
     required this._ensureDownloads,
-    required this._debounce,
-    required this._pollInterval,
     required this._episodeTimeout,
   });
 
@@ -55,8 +53,6 @@ class BatchSniffCoordinator {
       session: ref.watch(browseSessionProvider.notifier),
       ensureDownloads: () =>
           ref.read(downloadCoordinatorProvider).ensureDownloads(),
-      debounce: BrowseSession.sniffDebounce,
-      pollInterval: const Duration(milliseconds: 200),
       episodeTimeout: batchSniffEpisodeTimeout,
     );
   }
@@ -65,16 +61,12 @@ class BatchSniffCoordinator {
     required EngineRepository repo,
     required BrowseSession session,
     required BatchSniffEnsureDownloads ensureDownloads,
-    Duration debounce = BrowseSession.sniffDebounce,
-    Duration pollInterval = const Duration(milliseconds: 200),
     Duration episodeTimeout = batchSniffEpisodeTimeout,
   }) {
     return BatchSniffCoordinator._(
       repo: repo,
       session: session,
       ensureDownloads: ensureDownloads,
-      debounce: debounce,
-      pollInterval: pollInterval,
       episodeTimeout: episodeTimeout,
     );
   }
@@ -82,15 +74,15 @@ class BatchSniffCoordinator {
   final EngineRepository _repo;
   final BrowseSession _session;
   final BatchSniffEnsureDownloads _ensureDownloads;
-  final Duration _debounce;
-  final Duration _pollInterval;
   final Duration _episodeTimeout;
 
   bool _cancelled = false;
+  VoidCallback? _interruptEpisode;
   Future<void>? _runFuture;
 
   void cancel() {
     _cancelled = true;
+    _interruptEpisode?.call();
   }
 
   Future<void> start({
@@ -172,56 +164,52 @@ class BatchSniffCoordinator {
     }
     final uri = parseBrowseUrl(task.sourceUrl);
     if (uri == null) return;
-    await loadUrl(uri);
-    if (_cancelled) {
-      return;
+    final result = Completer<ResourceCandidate?>();
+    void interrupt() {
+      if (!result.isCompleted) result.complete(null);
     }
 
-    final navigation = _session.navigationId;
-    final candidate = await _waitForCandidate(uri, navigation);
-    if (candidate == null || !_active(uri, navigation)) {
-      return;
-    }
+    _interruptEpisode = interrupt;
+    final timeout = Timer(_episodeTimeout, interrupt);
+    VoidCallback? listener;
+    try {
+      // The WebView starts a new session synchronously, but its platform call
+      // may never return. Cancellation and timeout cover both phases.
+      final loading = loadUrl(uri);
+      final navigation = _session.navigationId;
+      bool active() =>
+          !_cancelled &&
+          _session.navigationId == navigation &&
+          _session.currentUrl == uri;
+      await Future.any<void>([loading, result.future.then<void>((_) {})]);
+      if (result.isCompleted || !active()) return;
 
-    _repo.setTaskMediaUrl(task.id, candidate.url);
-    _ensureDownloads();
-  }
-
-  bool _active(Uri page, int navigation) =>
-      !_cancelled &&
-      _session.navigationId == navigation &&
-      _session.currentUrl == page;
-
-  Future<ResourceCandidate?> _waitForCandidate(Uri page, int navigation) async {
-    final deadline = DateTime.now().add(_episodeTimeout);
-    while (DateTime.now().isBefore(deadline) && _active(page, navigation)) {
-      await Future<void>.delayed(_debounce);
-      if (!_active(page, navigation) || !DateTime.now().isBefore(deadline)) {
-        return null;
+      void check() {
+        if (result.isCompleted) return;
+        if (!active()) {
+          interrupt();
+          return;
+        }
+        final candidates = _session.candidates
+            .where((c) => c.pageUrl == null || Uri.tryParse(c.pageUrl!) == uri)
+            .toList();
+        if (candidates.isEmpty) return;
+        final picked = pickSniffCandidate(candidates, _session.sniffEvents);
+        if (picked != null) result.complete(picked);
       }
 
-      final events = _session.sniffEvents
-          .where(
-            (event) =>
-                event.pageUrl == null || Uri.tryParse(event.pageUrl!) == page,
-          )
-          .toList();
-      final candidates = _session.candidates.isNotEmpty
-          ? _session.candidates
-          : _repo.sniffUrls(events, pageUrl: page.toString());
-      final picked = pickSniffCandidate(
-        candidates
-            .where((c) => c.pageUrl == null || Uri.tryParse(c.pageUrl!) == page)
-            .toList(),
-        events,
-      );
-      if (picked != null) {
-        return picked;
-      }
-
-      await Future<void>.delayed(_pollInterval);
+      listener = check;
+      _session.addListener(check);
+      check();
+      final candidate = await result.future;
+      if (candidate == null || !active()) return;
+      _repo.setTaskMediaUrl(task.id, candidate.url);
+      _ensureDownloads();
+    } finally {
+      timeout.cancel();
+      if (listener != null) _session.removeListener(listener);
+      _interruptEpisode = null;
     }
-    return null;
   }
 }
 

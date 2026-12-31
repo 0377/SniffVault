@@ -46,6 +46,70 @@ class _SniffRecordingRepo extends FakeEngineRepository {
 }
 
 void main() {
+  test(
+    'a cookie result from an earlier visit to the same address is discarded',
+    () async {
+      final fake = FakeEngineRepository();
+      final session = BrowseSession(
+        repo: fake,
+        cookies: FakeCookieExporter('old=1'),
+      );
+      addTearDown(session.dispose);
+      final page = Uri.parse('https://x/watch');
+      session.onTopLevelNavigation(page);
+      final pending = session.resolveThisPage();
+      session.onTopLevelNavigation(page);
+      await pending;
+      expect(session.auth, isNull);
+      expect(session.outcome, isNull);
+      expect(fake.lastResolveOpts, isNull);
+    },
+  );
+
+  testWidgets(
+    'continuous page traffic publishes one candidate update per window',
+    (tester) async {
+      final repo = _SniffRecordingRepo()
+        ..sniffResult = const [
+          ResourceCandidate(
+            id: 'first',
+            url: 'https://x/main.mp4',
+            kind: MediaKind.mp4,
+          ),
+        ];
+      final session = BrowseSession(
+        repo: repo,
+        cookies: FakeCookieExporter(null),
+      );
+      addTearDown(session.dispose);
+      session.onTopLevelNavigation(Uri.parse('https://x/watch'));
+      var builds = 0;
+      session.addListener(() => builds++);
+      session.onHookEvent(
+        const SniffEvent(
+          url: 'https://x/main.mp4',
+          initiator: SniffInitiator.media,
+        ),
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        session.onHookEvent(
+          SniffEvent(
+            url: 'https://x/api/$i',
+            initiator: SniffInitiator.subResource,
+          ),
+        );
+      }
+      expect(session.candidates, hasLength(1));
+      expect(builds, 1);
+      await tester.pump(BrowseSession.sniffDebounce);
+      expect(builds, 1);
+      session.applyRouteUrl('https://x/other');
+      expect(session.candidates, isEmpty);
+      expect(session.sniffEvents, isEmpty);
+    },
+  );
+
   test('W8 resolveThisPage passes cookies', () async {
     final fake = FakeEngineRepository();
     final session = BrowseSession(

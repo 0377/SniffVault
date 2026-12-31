@@ -27,6 +27,42 @@ fn sample(id: &str, status: TaskStatus, error_message: Option<&str>) -> Download
 }
 
 #[test]
+fn recovery_sniff_parent_failure_rolls_back_child_after_reopen() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("tasks.db");
+    let store = TaskStore::open(&path).unwrap();
+    let mut parent = sample("parent", TaskStatus::Running, None);
+    parent.source_url.clear();
+    let mut child = sample("ep", TaskStatus::NeedsSniff, Some("needs_sniff"));
+    child.parent_id = Some(parent.id.clone());
+    child.episode_index = Some(1);
+    store
+        .upsert_parent_with_children(&parent, &[child])
+        .unwrap();
+    drop(store);
+    let mut engine = Engine::open(dir.path()).unwrap();
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_parent BEFORE UPDATE ON download_tasks
+         WHEN OLD.id='parent' BEGIN SELECT RAISE(ABORT, 'parent write failed'); END;",
+        )
+        .unwrap();
+    let result = engine.set_task_media_url("ep", "https://example.org/video.mp4");
+    drop(engine);
+    let reopened = Engine::open(dir.path()).unwrap();
+    let task = reopened
+        .list_tasks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == "ep")
+        .unwrap();
+    assert_eq!(task.status, TaskStatus::NeedsSniff);
+    assert!(task.resolved_media_url.is_none());
+    assert!(result.is_err());
+}
+
+#[test]
 fn signed_media_webm_can_resume_but_html_cannot() {
     let dir = tempdir().unwrap();
     TaskStore::open(&dir.path().join("tasks.db"))

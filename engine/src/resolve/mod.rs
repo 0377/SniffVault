@@ -33,7 +33,7 @@ pub(crate) async fn resolve_url(
             ));
         }
         Some(MediaKind::Hls) => {
-            let (status, body) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
+            let (status, body, final_url) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
             if is_auth_required(status) {
                 return Ok(resolve_result(
                     ResolveOutcome::NeedsBrowser {
@@ -43,14 +43,14 @@ pub(crate) async fn resolve_url(
                 ));
             }
             ensure_fetch_success(status)?;
-            let result = candidates_from_m3u8_body(&body, url, page_url_ref)?;
+            let result = candidates_from_m3u8_body(&body, &final_url, url, page_url_ref)?;
             return Ok(resolve_result(map_media_result(result), None));
         }
         _ => {}
     }
 
-    let (status, html) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
-    let poster_url = extract_poster_url(&html, url);
+    let (status, html, final_url) = fetch::fetch_playlist_or_page(http, url, &opts).await?;
+    let poster_url = extract_poster_url(&html, &final_url);
     if is_auth_required(status) {
         return Ok(resolve_result(
             ResolveOutcome::NeedsBrowser {
@@ -61,14 +61,14 @@ pub(crate) async fn resolve_url(
     }
     ensure_fetch_success(status)?;
 
-    if let Some(episode_list) = extract_episode_list(&html, url, default_title) {
+    if let Some(episode_list) = extract_episode_list(&html, &final_url, default_title) {
         return Ok(resolve_result(
             ResolveOutcome::EpisodeList(episode_list),
             poster_url,
         ));
     }
 
-    let media_urls = scan_media_urls(&html, url);
+    let media_urls = scan_media_urls(&html, &final_url);
     if media_urls.is_empty() {
         return Ok(resolve_result(
             ResolveOutcome::NeedsBrowser {
@@ -112,13 +112,13 @@ pub(crate) async fn resolve_media_url(
         return Ok(url.to_string());
     }
 
-    let (status, html) = fetch::fetch_playlist_or_page(http, url, opts).await?;
+    let (status, html, final_url) = fetch::fetch_playlist_or_page(http, url, opts).await?;
     if is_auth_required(status) {
         return Err(EngineError::Message("auth_required".into()));
     }
     ensure_fetch_success(status)?;
 
-    let media_urls = scan_media_urls(&html, url);
+    let media_urls = scan_media_urls(&html, &final_url);
     pick_preferred_media_url(&media_urls)
         .ok_or_else(|| EngineError::Message("no media found in page".into()))
 }
@@ -132,13 +132,13 @@ pub(crate) async fn resolve_qualities(
         return Err(EngineError::InvalidArg("not an m3u8 URL".into()));
     }
 
-    let (status, body) = fetch::fetch_playlist_or_page(http, media_url, &opts).await?;
+    let (status, body, final_url) = fetch::fetch_playlist_or_page(http, media_url, &opts).await?;
     if is_auth_required(status) {
         return Err(EngineError::Message("auth_required".into()));
     }
     ensure_fetch_success(status)?;
 
-    let variants = list_master_variants(&body, media_url)?;
+    let variants = list_master_variants(&body, &final_url)?;
     Ok(variants.into_iter().map(|(_, quality)| quality).collect())
 }
 

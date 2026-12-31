@@ -375,6 +375,7 @@ impl Engine {
                 "media_url must not be empty".into(),
             ));
         }
+        let tx = self.tasks.begin_retry()?;
         let task = self.tasks.get(task_id)?;
         let allowed = task.status == TaskStatus::NeedsSniff
             || (task.status == TaskStatus::Failed
@@ -393,8 +394,9 @@ impl Engine {
         self.tasks
             .set_task_status(task_id, TaskStatus::Queued, None)?;
         if let Some(parent_id) = &task.parent_id {
-            let _ = self.tasks.sync_parent_status(parent_id);
+            self.tasks.sync_parent_status(parent_id)?;
         }
+        tx.commit()?;
         Ok(())
     }
 

@@ -114,16 +114,20 @@ pub async fn download_segment(
         ciphertext
     };
 
-    let mut file = fs::File::create(dest).await?;
+    // Checkpoint reconstruction only considers .ts files. Publish the
+    // segment after the full write, so a crash cannot leave a partial .ts.
+    let part = dest.with_extension("ts.part");
+    let mut file = fs::File::create(&part).await?;
     file.write_all(&payload).await?;
     file.flush().await?;
+    drop(file);
+    fs::rename(part, dest).await?;
     Ok(())
 }
 
 pub(crate) struct SegmentDownloadContext<'a> {
     pub temp_dir: &'a Path,
     pub skip_indices: &'a [u32],
-    pub existing_paths: &'a [PathBuf],
     pub progress: Option<Arc<Mutex<HlsDownloadState>>>,
     pub on_segment_progress: Option<SegmentProgressCallback>,
     pub total_segments: u64,
@@ -143,14 +147,17 @@ pub async fn download_segments(
         None
     };
 
-    let mut paths = ctx.existing_paths.to_vec();
+    let mut paths = Vec::with_capacity(playlist.segments.len());
+    let mut skipped = ctx.skip_indices.iter().copied().peekable();
+    let mut done = ctx.skip_indices.len() as u64;
     for (index, segment) in playlist.segments.iter().enumerate() {
         let index_u32 = index as u32;
-        if ctx.skip_indices.contains(&index_u32) {
+        let dest = ctx.temp_dir.join(format!("seg{index:04}.ts"));
+        paths.push(dest.clone());
+        if skipped.next_if_eq(&index_u32).is_some() {
             continue;
         }
 
-        let dest = ctx.temp_dir.join(format!("seg{index:04}.ts"));
         download_segment(
             http,
             segment,
@@ -161,18 +168,12 @@ pub async fn download_segments(
             index,
         )
         .await?;
-        paths.push(dest.clone());
         if let Some(state) = &ctx.progress {
             let mut s = state.lock().await;
-            if !s.segments_done.contains(&index_u32) {
-                s.segments_done.push(index_u32);
-            }
-            let path_str = dest.to_string_lossy().into_owned();
-            if !s.segment_paths.iter().any(|p| p == &path_str) {
-                s.segment_paths.push(path_str);
-            }
+            s.segments_done.push(index_u32);
+            s.segment_paths.push(dest.to_string_lossy().into_owned());
         }
-        let done = paths.len() as u64;
+        done += 1;
         if let Some(on_progress) = &ctx.on_segment_progress {
             on_progress(done, ctx.total_segments);
         }

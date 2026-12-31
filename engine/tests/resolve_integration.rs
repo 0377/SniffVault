@@ -14,6 +14,44 @@ use video_sniffing_engine::{
 };
 
 #[tokio::test]
+async fn recovery_resolves_relative_sources_from_redirect_destination() {
+    use axum::response::Redirect;
+    let server=Router::new()
+        .route("/page",get(||async {Redirect::temporary("/dir/index.html")}))
+        .route("/dir/index.html",get(||async {r#"<meta property="og:image" content="poster.jpg"><video src="clip.mp4?sig=X"></video>"#}))
+        .route("/master.m3u8",get(||async {Redirect::temporary("/hls/master.m3u8")}))
+        .route("/hls/master.m3u8",get(||async {include_str!("fixtures/hls/master.m3u8")}));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, server).await.unwrap();
+    });
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path()).unwrap();
+    let html = engine
+        .resolve_url(&format!("{origin}/page"), ResolveOptions::default())
+        .await
+        .unwrap();
+    let ResolveOutcome::Single(candidate) = html.outcome else {
+        panic!("expected clip")
+    };
+    assert_eq!(candidate.url, format!("{origin}/dir/clip.mp4?sig=X"));
+    assert_eq!(html.poster_url.unwrap(), format!("{origin}/dir/poster.jpg"));
+    let master = engine
+        .resolve_url(&format!("{origin}/master.m3u8"), ResolveOptions::default())
+        .await
+        .unwrap();
+    let ResolveOutcome::Candidates(list) = master.outcome else {
+        panic!("expected variants")
+    };
+    assert_eq!(list.len(), 2);
+    assert!(list
+        .iter()
+        .all(|c| c.url.starts_with(&format!("{origin}/hls/"))));
+    handle.abort();
+}
+
+#[tokio::test]
 async fn r1_direct_mp4_is_single() {
     let dir = tempdir().unwrap();
     let engine = Engine::open(dir.path()).unwrap();

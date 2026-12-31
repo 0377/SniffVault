@@ -1,7 +1,7 @@
 use crate::download::checkpoint::{Checkpoint, CheckpointBody};
 use crate::download::http::HttpClient;
 use crate::error::EngineError;
-use reqwest::StatusCode;
+use reqwest::{header::CONTENT_RANGE, Response, StatusCode};
 use std::path::{Path, PathBuf};
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
@@ -41,6 +41,23 @@ pub async fn download_mp4(
     download_mp4_reporting(ctx, url, output_mp4, checkpoint, |_, _| {}).await
 }
 
+// Only a complete suffix starting at the requested byte can be appended.
+fn resumed_total(response: &Response, start: u64) -> Option<u64> {
+    let range = response.headers().get(CONTENT_RANGE)?.to_str().ok()?;
+    let (unit, bytes) = range.split_once(' ')?;
+    let (span, total) = bytes.split_once('/')?;
+    let (first, last) = span.split_once('-')?;
+    let total = total.parse::<u64>().ok()?;
+    (unit.eq_ignore_ascii_case("bytes")
+        && first.parse::<u64>().ok()? == start
+        && start < total
+        && last.parse::<u64>().ok()? == total - 1
+        && response
+            .content_length()
+            .is_none_or(|len| len == total - start))
+    .then_some(total)
+}
+
 pub(crate) async fn download_mp4_reporting(
     ctx: &Mp4Context<'_>,
     url: &str,
@@ -70,15 +87,6 @@ pub(crate) async fn download_mp4_reporting(
         }
     }
 
-    let (total, supports_range) = ctx.http.head_size_and_ranges(url).await?;
-
-    if start > 0 && !supports_range {
-        start = 0;
-        if tokio::fs::try_exists(&part).await? {
-            tokio::fs::remove_file(&part).await?;
-        }
-    }
-
     if start > 0 {
         let part_ok = tokio::fs::metadata(&part)
             .await
@@ -86,11 +94,38 @@ pub(crate) async fn download_mp4_reporting(
             .unwrap_or(false);
         if !part_ok {
             start = 0;
-            if tokio::fs::try_exists(&part).await? {
-                tokio::fs::remove_file(&part).await?;
-            }
         }
     }
+
+    // Use the GET response itself. Some origins reject HEAD or ignore Range.
+    let mut response = if start > 0 {
+        match ctx.http.get_stream_range(url, start).await {
+            Err(EngineError::Http(err))
+                if err.status() == Some(StatusCode::RANGE_NOT_SATISFIABLE) =>
+            {
+                start = 0;
+                ctx.http.get_stream(url).await?
+            }
+            result => result?,
+        }
+    } else {
+        ctx.http.get_stream(url).await?
+    };
+    let total = match response.status() {
+        StatusCode::OK => {
+            start = 0;
+            response.content_length()
+        }
+        StatusCode::PARTIAL_CONTENT => Some(
+            resumed_total(&response, start)
+                .ok_or_else(|| EngineError::Message("invalid Content-Range for download".into()))?,
+        ),
+        status => {
+            return Err(EngineError::Message(format!(
+                "unexpected media response: {status}"
+            )))
+        }
+    };
 
     let mut file = OpenOptions::new()
         .create(true)
@@ -100,23 +135,14 @@ pub(crate) async fn download_mp4_reporting(
         .open(&part)
         .await?;
 
-    let response = if start > 0 && supports_range {
-        let response = ctx.http.get_stream_range(url, start).await?;
-        if response.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(EngineError::Message(format!(
-                "expected 206 Partial Content for range resume at byte {start}, got {}",
-                response.status()
-            )));
-        }
-        response
-    } else {
-        ctx.http.get_stream(url).await?
-    };
-
     let mut bytes_done = start;
     let mut last = None::<std::time::Instant>;
-    let mut response = response;
-    while let Some(chunk) = response.chunk().await? {
+    while let Some(chunk) = ctx.http.interruptible(response.chunk()).await? {
+        if total.is_some_and(|len| chunk.len() as u64 > len - bytes_done) {
+            return Err(EngineError::Message(
+                "download exceeds expected length".into(),
+            ));
+        }
         file.write_all(&chunk).await?;
         bytes_done += chunk.len() as u64;
         if last.is_none_or(|time| time.elapsed().as_millis() >= 200) || Some(bytes_done) == total {
@@ -125,6 +151,7 @@ pub(crate) async fn download_mp4_reporting(
         }
     }
     file.flush().await?;
+    drop(file);
 
     if let Some(total) = total {
         if bytes_done != total {
